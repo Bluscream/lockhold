@@ -1,0 +1,47 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="LockHold" Manufacturer="blu" Version="$(ProductVersion)"
+           UpgradeCode="6C2A4F0E-6D3B-4E7A-9B51-2F8C1D7A4E93" Scope="perMachine" Compressed="yes">
+    <SummaryInformation Description="LockHold: keeps files and folders in use so nothing can delete or replace them" />
+    <MajorUpgrade DowngradeErrorMessage="A newer LockHold is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="LockHoldIcon" SourceFile="$(PublishDir)\LockHold.UI.exe" />
+    <Property Id="ARPPRODUCTICON" Value="LockHoldIcon" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <ui:WixUI Id="WixUI_InstallDir" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="LockHold" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="LockHold" Level="1">
+      <!-- Runtime + shared assemblies; the two executables get their own components below. -->
+      <Files Directory="INSTALLFOLDER" Include="$(PublishDir)\**">
+        <Exclude Files="$(PublishDir)\LockHold.Service.exe" />
+        <Exclude Files="$(PublishDir)\LockHold.UI.exe" />
+        <Exclude Files="$(PublishDir)\**\*.pdb" />
+      </Files>
+
+      <Component Id="ServiceExe" Directory="INSTALLFOLDER">
+        <File Id="ServiceExeFile" Source="$(PublishDir)\LockHold.Service.exe" KeyPath="yes" />
+        <ServiceInstall Id="LockHoldService" Name="LockHold" DisplayName="LockHold"
+                        Description="Keeps configured files and folders in use so they cannot be deleted, renamed or overwritten."
+                        Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Vital="yes">
+          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart" RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="LockHoldServiceControl" Name="LockHold" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+
+      <Component Id="UiExe" Directory="INSTALLFOLDER">
+        <File Id="UiExeFile" Source="$(PublishDir)\LockHold.UI.exe" KeyPath="yes">
+          <Shortcut Id="UiStartMenu" Directory="ProgramMenuFolder" Name="LockHold"
+                    Description="Manage files and folders kept in use" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+        </File>
+      </Component>
+    </Feature>
+  </Package>
+</Wix>
