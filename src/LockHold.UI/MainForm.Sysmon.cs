@@ -33,7 +33,7 @@ internal sealed partial class MainForm
 
         var folders = config.Entries.Where(e => e.BlockNewExecutables).Select(e => ProtectionManager.FolderOf(e.Path)).Distinct(StringComparer.OrdinalIgnoreCase);
         File.WriteAllText(SysmonRules.ConfigFile(Paths.DataDir), SysmonRules.BuildConfig(folders));
-        var (code, output) = ExternalTool.Run(source, ["-accepteula", "-i", SysmonRules.ConfigFile(Paths.DataDir)], SysmonTimeout);
+        var (code, output) = InstallFromStaging(source);
         if (code != 0 || !SysmonRules.IsInstalled())
         {
             _ = MessageBox.Show(this, $"Sysmon was not installed (exit {code}).\n\n{Tail(output)}", "Set up Sysmon", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -43,6 +43,55 @@ internal sealed partial class MainForm
         File.WriteAllText(SysmonRules.MarkerFile(Paths.DataDir), $"installed by LockHold {DateTime.Now:s} from {source}");
         File.Delete(Path.Combine(Paths.DataDir, "sysmon.json"));   // let the service push its current rules
         Mutate(() => store.SetSettings(config.Settings), "Sysmon set up; the service now manages its rules");
+    }
+
+    /// <summary>
+    /// Runs the installer from a copy under %SystemRoot%\Temp. Installing straight from a user profile
+    /// (e.g. a Scoop folder) fails: the event log service cannot read the manifest there and wevtutil
+    /// reports "Event manifest installation failed" (seen with Sysmon 15.22, exit 13). The copy must be
+    /// Microsoft-signed; it is deleted afterwards.
+    /// </summary>
+    private static (int Code, string Output) InstallFromStaging(string source)
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(Path.GetTempPath().StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows), StringComparison.OrdinalIgnoreCase)
+            ? Path.GetTempPath()
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"), $"LockHold-sysmon-{Guid.NewGuid():N}")).FullName;
+        try
+        {
+            var exe = Path.Combine(staging, "Sysmon64.exe");
+            File.Copy(source, exe);
+            if (!IsMicrosoftSigned(exe))
+            {
+                return (-1, $"{source} is not signed by Microsoft; refusing to install it.");
+            }
+
+            return ExternalTool.Run(exe, ["-accepteula", "-i", SysmonRules.ConfigFile(Paths.DataDir)], SysmonTimeout);
+        }
+        finally
+        {
+            Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Signer is Microsoft and its certificate chain validates. This checks who signed it, not the file
+    /// hash; the driver Sysmon installs is verified by the kernel when it loads.
+    /// </summary>
+    private static bool IsMicrosoftSigned(string file)
+    {
+        try
+        {
+#pragma warning disable SYSLIB0057 // CreateFromSignedFile is the only managed way to read the Authenticode signer
+            using var signer = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file);
+#pragma warning restore SYSLIB0057
+            using var cert = new System.Security.Cryptography.X509Certificates.X509Certificate2(signer);
+            using var chain = new System.Security.Cryptography.X509Certificates.X509Chain();
+            return chain.Build(cert) && cert.Subject.Contains("O=Microsoft Corporation", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return false;
+        }
     }
 
     private void RemoveSysmon()
