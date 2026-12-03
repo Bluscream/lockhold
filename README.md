@@ -8,6 +8,21 @@ works by holding a handle opened without write/delete sharing (`CreateFile`; fol
 Typical use: pin placeholder files or folders that some updater keeps restoring (for example DLL
 stubs that a game would otherwise load).
 
+## Protection modes (per entry, combinable)
+
+Chosen in the edit dialog, each with an explanation there. All verified live on Windows 11 Pro.
+
+| Mode | Mechanism | Blocks | Does not block / notes |
+| :--- | :--- | :--- | :--- |
+| **Keep in use** (default) | handle without write/delete sharing | write, rename, move, delete, even for SYSTEM/admins | only while the service runs |
+| **Deny permissions** | deny ACE for Everyone; original DACL backed up and restored exactly | writing, new files inside a folder, attribute/EA changes, taking ownership; stays when the service stops | deleting via the parent folder's "delete child" right; an admin can remove the ACE |
+| **Placeholder** | empty folder at the path (held when combined with "Keep in use") | any *file* of that name appearing (e.g. a DLL an updater restores) | needs the path to be free (no existing file) |
+| **Block loading** | LockHold's Windows App Control (WDAC) policy: AllowAll + user-mode CI + deny FilePath rules, via ConfigCI + CiTool, no reboot | loading the file as program/DLL by any process | everything else stays allowed; script enforcement off (PowerShell keeps FullLanguage) |
+| **No new programs** | Sysmon `FileBlockExecutable` rule group "LockHold" | new files with executable content (.exe/.dll/.sys, also renamed) in the folder: Sysmon removes them | needs System → *Set up Sysmon…*; LockHold never touches a Sysmon it did not install |
+
+Stopping the service releases only the handles; permissions, App Control and Sysmon rules stay until
+the mode is unticked or the entry removed (then everything is undone; a placeholder folder is left).
+
 ## What a held path blocks (verified on NTFS)
 
 | Blocked while held | Still possible |
