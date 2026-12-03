@@ -43,7 +43,7 @@ internal sealed partial class MainForm : Form
         Text = "LockHold";
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = SystemFonts.MessageBoxFont ?? Font;
-        ClientSize = new Size(900, 560);
+        ClientSize = new Size(1080, 600);
         MinimumSize = new Size(640, 420);
         Icon = AppIcon.Window;
         KeyPreview = true;

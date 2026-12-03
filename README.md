@@ -1,12 +1,22 @@
 # LockHold
 
-Keeps files and folders **in use** so other programs cannot write, rename or delete them, not even
-SYSTEM or an administrator who has taken ownership, for as long as the LockHold service runs. It
-works by holding a handle opened without write/delete sharing (`CreateFile`; folders with
-`FILE_FLAG_BACKUP_SEMANTICS`, junctions/symlinks themselves with `FILE_FLAG_OPEN_REPARSE_POINT`).
+Protects files and folders on Windows so other programs cannot change, delete, load or (optionally)
+even see them, not even SYSTEM or an administrator who has taken ownership. A Windows service applies
+the protections you pick per path; a management window (modelled on Easy File Locker) controls it.
+Everything uses Microsoft-signed Windows mechanisms only: held handles, ACLs, App Control (WDAC),
+Sysmon, Defender Controlled Folder Access, auditing and the Projected File System. No third-party driver.
 
 Typical use: pin placeholder files or folders that some updater keeps restoring (for example DLL
-stubs that a game would otherwise load).
+stubs that a game would otherwise load), or keep a folder hidden from everything but chosen programs.
+
+## Screenshots
+
+| | |
+| :---: | :---: |
+| ![Main window](docs/screenshots/main-window.png) | ![Edit entry](docs/screenshots/edit-entry.png) |
+| **Main window**: every protected path with its modes, what others may still do (Readable / Writable / Deletable) and the live status reported by the service; activity log below, service state in the status bar. | **Edit entry**: the protection modes in two groups, each with a short explanation. Here a DLL path kept as a locked placeholder folder, blocked from loading, with notifications on. |
+| ![Vault](docs/screenshots/edit-vault.png) | |
+| **Vault (ProjFS)**: the folder's contents are shown only to the allowed programs; everyone else sees an empty folder, cannot delete or rename anything, and overwrites are undone. | |
 
 ## Protection modes (per entry, combinable)
 
@@ -23,6 +33,7 @@ Chosen in the edit dialog, each with an explanation there. All verified live on 
 | **Hide** | Hidden + System attributes; originals restored | Explorer's default view | cosmetic only (`dir /a` and every program still see it) |
 | **Controlled Folder Access** | Defender CFA: folder added, CFA switched on, LockHold service allowed; previous CFA mode restored when unused | untrusted programs changing/deleting existing files | **system-wide** (also guards Documents etc.); does not stop new files |
 | **Notify** | alerts from CodeIntegrity 3077, Sysmon 27 and Security 4656 (failure audit rule + "File System" failure auditing, both restored) | — (reports) | tray notification + optional ntfy POST; attempts against a held handle alone are not logged by Windows |
+| **Vault** (folders) | Windows Projected File System (`prjflt.sys`, Microsoft-signed): contents move to `C:\ProgramData\LockHold\vaults\…`, the service projects them only to the allowed programs (by file name or full path) | others: seeing names (unless "see names"), reading (unless "may read"), deleting, renaming, hardlinking; overwrites are reverted after close and never saved | opening cannot be refused by ProjFS, so reading is controlled by data delivery and by removing on-disk copies 1 s after every close; new files by others are not refused (combine with *Deny permissions: contents too*); while the service is stopped the folder looks empty to everyone (data stays in the store); needs the Windows feature "Windows Projected File System" |
 
 Block loading on a folder covers everything inside it (`folder\*`); on a placeholder it covers that
 exact name.
@@ -34,8 +45,9 @@ exact name.
   (behaviours, not paths).
 - **Third-party file-system drivers** such as Easy File Locker's `xlkfs.sys`: unmaintained since ~2010,
   undocumented interface, unclear under Secure Boot/HVCI and the vulnerable-driver blocklist, and a
-  file-hiding driver next to game anti-cheat risks the account. Hiding and denying reads properly would
-  need ProjFS (planned as an experiment) or a self-signed minifilter (not without an EV certificate).
+  file-hiding driver next to game anti-cheat risks the account. Hiding and per-program access are
+  provided instead by the **Vault** mode on Microsoft's own Projected File System driver. Commercial
+  signed minifilters (EaseFilter, Callback Technologies CBFilter) could go further but need a paid licence.
 
 Stopping the service releases only the handles; permissions, App Control and Sysmon rules stay until
 the mode is unticked or the entry removed (then everything is undone; a placeholder folder is left).

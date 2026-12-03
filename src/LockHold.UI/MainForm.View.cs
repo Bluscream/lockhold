@@ -158,9 +158,10 @@ internal sealed partial class MainForm
             entry.Path,
             s is null ? Unknown : s.Status == HoldStatus.Missing ? "—" : s.IsDirectory ? "Folder" : "File",
             ModeTags(entry),
-            !protectedNow ? Unknown : held && entry.Share != ShareMode.Read ? No : Yes,
-            !protectedNow ? Unknown : held || aclOk ? No : Yes,
-            !protectedNow ? Unknown : held ? No : Yes,
+            // For everyone except a vault's allowed programs.
+            !protectedNow ? Unknown : (held && entry.Share != ShareMode.Read) || (entry.Vault && !entry.VaultAccessible) ? No : Yes,
+            !protectedNow ? Unknown : held || aclOk || entry.Vault ? No : Yes,
+            !protectedNow ? Unknown : held || entry.Vault ? No : Yes,
             text,
         ];
         for (var c = 0; c < cells.Length; c++)
