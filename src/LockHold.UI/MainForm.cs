@@ -59,7 +59,8 @@ internal sealed partial class MainForm : Form
     {
         foreach (var (name, width, align) in new[]
         {
-            ("#", 40, HorizontalAlignment.Right), ("Path", 420, HorizontalAlignment.Left), ("Type", 64, HorizontalAlignment.Left),
+            ("#", 40, HorizontalAlignment.Right), ("Path", 360, HorizontalAlignment.Left), ("Type", 64, HorizontalAlignment.Left),
+            ("Protection", 190, HorizontalAlignment.Left),
             ("Readable", 74, HorizontalAlignment.Center), ("Writable", 74, HorizontalAlignment.Center),
             ("Deletable", 74, HorizontalAlignment.Center), ("Status", 200, HorizontalAlignment.Left),
         })

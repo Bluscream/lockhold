@@ -9,7 +9,27 @@ internal enum ShareMode
     Read,
 }
 
-internal sealed record LockEntry(string Path, ShareMode Share);
+/// <summary>
+/// One protected path and the protection modes chosen for it. <see cref="Hold"/> defaults to true so
+/// configs from before 1.3 keep their behaviour.
+/// </summary>
+internal sealed record LockEntry(string Path, ShareMode Share)
+{
+    /// <summary>Keep the path open: no write, rename or delete, even for SYSTEM/admins.</summary>
+    public bool Hold { get; init; } = true;
+
+    /// <summary>Deny ACE for Everyone: no writing, deleting, attribute changes or taking ownership.</summary>
+    public bool DenyAcl { get; init; }
+
+    /// <summary>Keep an empty folder at this path, so no file of this name can exist here.</summary>
+    public bool Placeholder { get; init; }
+
+    /// <summary>Windows App Control (WDAC) deny rule: this file can never be loaded as a program or DLL.</summary>
+    public bool BlockLoad { get; init; }
+
+    /// <summary>Sysmon FileBlockExecutable: no new .exe/.dll/.sys may be created in this folder.</summary>
+    public bool BlockNewExecutables { get; init; }
+}
 
 /// <summary>Global options. BlockShutdown: object to shutdown/restart while at least one path is held.</summary>
 internal sealed record LockSettings(bool BlockShutdown = false)
@@ -79,7 +99,14 @@ internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
                 continue;
             }
 
-            result.Add(new LockEntry(full, e.Share ?? ShareMode.None));
+            result.Add(new LockEntry(full, e.Share ?? ShareMode.None)
+            {
+                Hold = e.Hold ?? true,
+                DenyAcl = e.DenyAcl ?? false,
+                Placeholder = e.Placeholder ?? false,
+                BlockLoad = e.BlockLoad ?? false,
+                BlockNewExecutables = e.BlockNewExecutables ?? false,
+            });
         }
 
         return result;
@@ -121,7 +148,14 @@ internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
     }
 }
 
-internal sealed record RawEntry(string? Path, ShareMode? Share);
+internal sealed record RawEntry(string? Path, ShareMode? Share)
+{
+    public bool? Hold { get; init; }
+    public bool? DenyAcl { get; init; }
+    public bool? Placeholder { get; init; }
+    public bool? BlockLoad { get; init; }
+    public bool? BlockNewExecutables { get; init; }
+}
 
 internal sealed record RawSettings(bool? BlockShutdown);
 

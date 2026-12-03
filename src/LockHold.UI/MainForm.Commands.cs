@@ -67,6 +67,9 @@ internal sealed partial class MainForm
         system.DropDownItems.AddRange([
             MenuItemFor(cmdStart), MenuItemFor(cmdStop), MenuItemFor(cmdRestart), new ToolStripSeparator(),
             blockShutdownItem, autostartItem, new ToolStripSeparator(),
+            new ToolStripMenuItem("Set up S&ysmon…", null, (_, _) => SetupSysmon()),
+            new ToolStripMenuItem("Remove Sysmon", null, (_, _) => RemoveSysmon()),
+            new ToolStripSeparator(),
             new ToolStripMenuItem("Open &log file", null, (_, _) => OpenPath(Paths.LogFile)),
             new ToolStripMenuItem("Open &data folder", null, (_, _) => OpenPath(Paths.DataDir)),
             new ToolStripSeparator(),

@@ -130,7 +130,7 @@ internal sealed partial class MainForm
         list.Items.Clear();
         foreach (var e in entries)
         {
-            var item = new ListViewItem(new string[7]) { Tag = e.Path, Selected = selected.Contains(e.Path) };
+            var item = new ListViewItem(new string[8]) { Tag = e.Path, Selected = selected.Contains(e.Path) };
             _ = list.Items.Add(item);
         }
 
@@ -146,15 +146,18 @@ internal sealed partial class MainForm
         var s = reporting ? state?.Entries.FirstOrDefault(x => string.Equals(x.Path, entry.Path, StringComparison.OrdinalIgnoreCase)) : null;
         var serviceUp = runState == ServiceRunState.Running;
         var held = serviceUp && s?.Status == HoldStatus.Held;
-        var (image, text, tip) = Describe(s, serviceUp, reporting);
+        var aclOk = s?.Modes.Any(m => m.Mode == ModeNames.DenyAcl && m.Ok) == true;
+        var protectedNow = held || (serviceUp && reporting && s is not null && s.Modes.Count > 0 && s.Modes.All(m => m.Ok));
+        var (image, text, tip) = Describe(entry, s, serviceUp, reporting);
         string[] cells =
         [
             (index + 1).ToString(CultureInfo.CurrentCulture),
             entry.Path,
             s is null ? Unknown : s.Status == HoldStatus.Missing ? "—" : s.IsDirectory ? "Folder" : "File",
-            held ? (entry.Share == ShareMode.Read ? Yes : No) : Unknown,
-            held ? No : Unknown,
-            held ? No : Unknown,
+            ModeTags(entry),
+            !protectedNow ? Unknown : held && entry.Share != ShareMode.Read ? No : Yes,
+            !protectedNow ? Unknown : held || aclOk ? No : Yes,
+            !protectedNow ? Unknown : held ? No : Yes,
             text,
         ];
         for (var c = 0; c < cells.Length; c++)
@@ -166,11 +169,37 @@ internal sealed partial class MainForm
         }
 
         item.ImageKey = image;
-        item.ToolTipText = $"{entry.Path}\n{tip}";
-        item.ForeColor = held ? SystemColors.WindowText : SystemColors.GrayText;
+        var modeLines = s?.Modes.Select(m => $"{(m.Ok ? "✓" : "✗")} {m.Mode}: {m.Detail}") ?? [];
+        item.ToolTipText = string.Join("\n", new[] { entry.Path, tip }.Concat(modeLines));
+        item.ForeColor = protectedNow ? SystemColors.WindowText : SystemColors.GrayText;
     }
 
-    private (string Image, string Text, string Tip) Describe(EntryStatus? s, bool serviceUp, bool reporting)
+    private static string ModeTags(LockEntry e) => string.Join(" · ", new[]
+    {
+        e.Hold ? ModeNames.Hold : null,
+        e.DenyAcl ? ModeNames.DenyAcl : null,
+        e.Placeholder ? ModeNames.Placeholder : null,
+        e.BlockLoad ? ModeNames.BlockLoad : null,
+        e.BlockNewExecutables ? ModeNames.BlockNewExecutables : null,
+    }.OfType<string>());
+
+    /// <summary>A failing mode wins over the handle status, so problems are never hidden behind "Held".</summary>
+    private (string Image, string Text, string Tip) Describe(LockEntry entry, EntryStatus? s, bool serviceUp, bool reporting)
+    {
+        if (serviceUp && reporting && s?.Modes.FirstOrDefault(m => !m.Ok) is { } bad)
+        {
+            return ("failed", $"{bad.Mode}: {bad.Detail}", "One of the chosen protections is not in effect (details below).");
+        }
+
+        if (serviceUp && reporting && !entry.Hold && s is not null)
+        {
+            return ("held", "Protected", "All chosen protections are in effect (details below).");
+        }
+
+        return DescribeHold(s, serviceUp, reporting);
+    }
+
+    private (string Image, string Text, string Tip) DescribeHold(EntryStatus? s, bool serviceUp, bool reporting)
     {
         if (!serviceUp)
         {

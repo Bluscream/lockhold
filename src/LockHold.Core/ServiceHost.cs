@@ -12,7 +12,9 @@ internal sealed class ServiceHost : IDisposable
     private readonly FileLog log;
     private readonly LockEngine engine;
     private readonly ShutdownGuard? shutdownGuard;
+    private readonly ProtectionManager protections;
     private readonly Lock applyGate = new();
+    private LockConfig lastConfig = LockConfig.Empty;
     private FileSystemWatcher? watcher;
     private Timer? timer;
     private string lastProblems = string.Empty;
@@ -25,9 +27,11 @@ internal sealed class ServiceHost : IDisposable
         stateFile = Path.Combine(Path.GetDirectoryName(configFile) ?? ".", "state.json");
         this.log = log;
         engine = new LockEngine(log.Write);
-        // Only the real service touches machine-wide shutdown/update behaviour; tests and
-        // --console runs with their own config never do.
-        if (string.Equals(configFile, Paths.ConfigFile, StringComparison.OrdinalIgnoreCase))
+        // Only the real service touches machine-wide behaviour (shutdown, Windows Update, App Control,
+        // Sysmon); tests and --console runs with their own config never do.
+        var realService = string.Equals(configFile, Paths.ConfigFile, StringComparison.OrdinalIgnoreCase);
+        protections = new ProtectionManager(Path.GetDirectoryName(configFile) ?? ".", log.Write, systemWide: realService);
+        if (realService)
         {
             var policy = new UpdateRebootPolicy(Microsoft.Win32.Registry.LocalMachine, UpdateRebootPolicy.DefaultSubKey,
                 Path.Combine(Paths.DataDir, "wu-policy-backup.json"), log.Write);
@@ -114,8 +118,11 @@ internal sealed class ServiceHost : IDisposable
             try
             {
                 var config = LockConfig.Load(configFile, problems.Add);
-                engine.Reconcile(config);
+                protections.ApplyPerPath(config);   // placeholders first, so the handle holds them
+                engine.Reconcile(config with { Entries = [.. config.Entries.Where(e => e.Hold)] });
+                protections.ApplySystemWide(config);
                 shutdownGuard?.Update(config.Settings.BlockShutdown, engine.HeldCount);
+                lastConfig = config;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
                                           or System.Text.Json.JsonException or ArgumentException or NotSupportedException)
@@ -137,8 +144,11 @@ internal sealed class ServiceHost : IDisposable
     /// <summary>Writes state.json when the per-path status changed (the UI watches that file).</summary>
     private void PublishState()
     {
-        var entries = engine.Snapshot();
-        var key = string.Join('\n', entries.Select(e => $"{e.Path}|{e.Status}|{e.Error}|{e.Since:O}"));
+        var held = engine.Snapshot().ToDictionary(e => e.Path, StringComparer.OrdinalIgnoreCase);
+        var entries = stopped ? [] : lastConfig.Entries.Select(e =>
+            (held.TryGetValue(e.Path, out var s) ? s : NotHeld(e.Path)) with { Modes = protections.ResultsFor(e.Path) }).ToList();
+        var key = string.Join('\n', entries.Select(e =>
+            $"{e.Path}|{e.Status}|{e.Error}|{e.Since:O}|{string.Join(';', e.Modes.Select(m => $"{m.Mode}:{m.Ok}:{m.Detail}"))}"));
         if (key == lastState && File.Exists(stateFile))
         {
             return;
@@ -154,6 +164,9 @@ internal sealed class ServiceHost : IDisposable
             log.Write($"state.json not written: {ex.Message}");
         }
     }
+
+    private static EntryStatus NotHeld(string path) =>
+        new(path, HoldStatus.NotHeld, 0, DateTime.MinValue, Native.Attributes(path) is { } a && LockProbe.IsDirectory(a));   // fixed timestamp: no state.json churn
 
     private FileSystemWatcher CreateWatcher()
     {

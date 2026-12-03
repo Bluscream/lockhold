@@ -8,10 +8,16 @@ internal enum HoldStatus
     Held,
     Missing,
     Failed,
+
+    /// <summary>"In use" is not selected for this entry; only other modes apply (see Modes).</summary>
+    NotHeld,
 }
 
-/// <summary>What the service knows about one configured path.</summary>
-internal sealed record EntryStatus(string Path, HoldStatus Status, int Error, DateTime Since, bool IsDirectory);
+/// <summary>What the service knows about one configured path; Modes has the result of every other mode.</summary>
+internal sealed record EntryStatus(string Path, HoldStatus Status, int Error, DateTime Since, bool IsDirectory)
+{
+    public IReadOnlyList<ModeResult> Modes { get; init; } = [];
+}
 
 /// <summary>Published by the service to state.json so the UI never has to probe paths itself.</summary>
 internal sealed record ServiceState(int ProcessId, DateTime Updated, IReadOnlyList<EntryStatus> Entries)
@@ -46,4 +52,5 @@ internal sealed record ServiceState(int ProcessId, DateTime Updated, IReadOnlyLi
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true, PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(ServiceState))]
+[JsonSerializable(typeof(ModeResult))]
 internal sealed partial class StateJson : JsonSerializerContext;
