@@ -47,6 +47,6 @@ at `G:\_TEMP\build\lockhold` (committed changes only; it warns about uncommitted
 
 ## Prior art
 
-- [Easy File Locker](https://www.softpedia.com/get/Security/Lockers/Easy-File-Locker.shtml) (XOSLAB): UI model; uses a filesystem driver, so it can also hide files and deny reading, which a held handle cannot.
+- [Easy File Locker](https://www.softpedia.com/get/Security/Lockers/Easy-File-Locker.shtml) (XOSLAB, [xoslab.com](http://www.xoslab.com), freeware, 2008–2010): the UI model for LockHold (menu bar, toolbar, Accessible/Writable/Deletable/Visible columns, per-entry settings dialog, exception applications). It uses a filesystem minifilter driver, so it can also hide files, deny reading and block attribute/ACL changes, which a held handle cannot. LockHold deliberately has no driver: a kernel driver needs Microsoft signing, and test-signing mode or unknown file-system filters conflict with game anti-cheat.
 - [FileLocker](https://jensscheffler.de/filelocker) (Jens Scheffler): command line, several files; 32-bit, files only.
 - [File Locker](https://soft.tahionic.com/download-file-locker/index.html) (Tahionic): one file, exclusive share mode.
