@@ -1,39 +1,52 @@
 # LockHold
 
-Keeps files and folders **in use** so nothing can delete, rename or overwrite them, not even
-SYSTEM or an administrator who has taken ownership. It works by holding a handle opened without
-write/delete sharing (`CreateFile`, folders via `FILE_FLAG_BACKUP_SEMANTICS`).
+Keeps files and folders **in use** so other programs cannot write, rename or delete them, not even
+SYSTEM or an administrator who has taken ownership, for as long as the LockHold service runs. It
+works by holding a handle opened without write/delete sharing (`CreateFile`; folders with
+`FILE_FLAG_BACKUP_SEMANTICS`, junctions/symlinks themselves with `FILE_FLAG_OPEN_REPARSE_POINT`).
 
-Typical use: pin placeholder files or folders that some updater keeps restoring (for example
-DLL stubs that a game would otherwise load).
+Typical use: pin placeholder files or folders that some updater keeps restoring (for example DLL
+stubs that a game would otherwise load).
+
+## What a held path blocks (verified on NTFS)
+
+| Blocked while held | Still possible |
+| :--- | :--- |
+| delete, rename, move, replace (move-over) | change attributes, timestamps and ACL |
+| write/overwrite the content (also through another hardlink) | write an alternate data stream |
+| rename or delete the parent folder | create a new hardlink; delete *another* hardlink name |
+| share `None`: also reading (and listing a folder) | create/delete files *inside* a held folder |
+
+Not covered: an administrator stopping the service, files replaced at boot before the service
+starts, and the few seconds during a LockHold update (the service restarts).
 
 ## Parts
 
 | Piece | What it does |
 | :--- | :--- |
-| `LockHold.Service.exe` | Windows service `LockHold` (LocalSystem, auto start, restart on failure). Holds every path in `C:\ProgramData\LockHold\config.json`, reloads it on change, retries paths that do not exist yet every 10 s. `--console` runs it in the foreground. |
-| `LockHold.UI.exe` | Management window (needs admin): add files/folders (dialog or drag and drop), remove (`Del`), toggle share mode, live LOCKED/not locked/missing status, start/stop/restart the service, live log. |
-| `LockHold-<version>-x64.msi` | Self-contained installer (no .NET install needed): files to `Program Files\LockHold`, service registration, Start menu shortcut, upgrade and clean uninstall. |
+| `LockHold.Service.exe` | Windows service `LockHold` (LocalSystem, auto start, restart on failure). Holds every path in `C:\ProgramData\LockHold\config.json`, reloads it on change, retries paths that do not exist yet every 10 s, and publishes per-path state to `state.json`. An invalid config never releases locks. `--console [--config f] [--log f]` runs it in the foreground. |
+| `LockHold.UI.exe` | Management window (admin), modelled on Easy File Locker: menu bar, toolbar, list with `Readable / Writable / Deletable / Status`, edit dialog, activity log, status bar. Drag and drop from Explorer, `Ctrl+V` of copied files, `Insert` add, `Enter` edit, `Del` remove with `Ctrl+Z` undo, `F5`. Shows the service's reported state; never probes paths on the UI thread. |
+| `LockHold-<version>-x64.msi` | Self-contained installer (no .NET install needed): Program Files\LockHold, the service, the data folder with its ACL, Start menu shortcut, upgrades. Uninstall keeps `C:\ProgramData\LockHold` (your list and the log). |
 
-Share modes per path: `None` (nobody else may open it) or `Read` (others may read, but not
-write, rename or delete).
+Share modes per path: `None` (nobody else may open it) or `Read` (others may read it).
 
-The config folder is writable only by SYSTEM and Administrators, so a normal user cannot change
-what the SYSTEM service holds.
+`C:\ProgramData\LockHold` is owned by Administrators, writable only by SYSTEM and Administrators;
+the service re-checks that (and refuses junctions there) on every start.
 
 ## Build
 
-Windows, .NET SDK 11. Build on NTFS (not on a WinBtrfs volume):
+Windows, .NET SDK 11:
 
 ```powershell
-.\build.ps1 -Version 1.0.0     # build (warnings as errors), test, publish, verify assets, MSI
+.\build.ps1            # version from Directory.Build.props; -Version x.y.z to override
 ```
 
-Output: `artifacts\LockHold-1.0.0-x64.msi`.
+Build (warnings as errors), tests, self-contained publish, asset check, smoke test of the
+published service exe, MSI. When the repo is on a WinBtrfs volume the build runs in a fresh clone
+at `G:\_TEMP\build\lockhold` (committed changes only; it warns about uncommitted ones).
 
 ## Prior art
 
-- [FileLocker](https://jensscheffler.de/filelocker) (Jens Scheffler): command line, several files, timeout/infinite/key; 32-bit, files only.
-- [File Locker](https://soft.tahionic.com/download-file-locker/index.html) (Tahionic): one file, exclusive share mode, while the program runs.
-
-LockHold adds folders, a persistent service, live status, a UI and an installer.
+- [Easy File Locker](https://www.softpedia.com/get/Security/Lockers/Easy-File-Locker.shtml) (XOSLAB): UI model; uses a filesystem driver, so it can also hide files and deny reading, which a held handle cannot.
+- [FileLocker](https://jensscheffler.de/filelocker) (Jens Scheffler): command line, several files; 32-bit, files only.
+- [File Locker](https://soft.tahionic.com/download-file-locker/index.html) (Tahionic): one file, exclusive share mode.

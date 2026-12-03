@@ -8,17 +8,20 @@ internal sealed class ServiceHost : IDisposable
     private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(10);
 
     private readonly string configFile;
+    private readonly string stateFile;
     private readonly FileLog log;
     private readonly LockEngine engine;
     private readonly Lock applyGate = new();
     private FileSystemWatcher? watcher;
     private Timer? timer;
     private string lastProblems = string.Empty;
+    private string lastState = string.Empty;
     private bool stopped;
 
     internal ServiceHost(string configFile, FileLog log)
     {
         this.configFile = configFile;
+        stateFile = Path.Combine(Path.GetDirectoryName(configFile) ?? ".", "state.json");
         this.log = log;
         engine = new LockEngine(log.Write);
     }
@@ -27,7 +30,15 @@ internal sealed class ServiceHost : IDisposable
     {
         if (string.Equals(configFile, Paths.ConfigFile, StringComparison.OrdinalIgnoreCase))
         {
-            DataDir.EnsureSecured(Paths.DataDir);
+            try
+            {
+                DataDir.EnsureSecured(Paths.DataDir);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or IOException)
+            {
+                log.Write($"service refuses to start: {ex.Message}");
+                throw;
+            }
         }
 
         log.Write($"service start pid {Environment.ProcessId}, config {configFile}");
@@ -63,6 +74,7 @@ internal sealed class ServiceHost : IDisposable
         lock (applyGate)
         {
             engine.Dispose();
+            PublishState();
         }
 
         log.Write("service stop, all locks released");
@@ -71,6 +83,7 @@ internal sealed class ServiceHost : IDisposable
     public void Dispose()
     {
         Stop();
+        engine.Dispose();   // already disposed by Stop; idempotent, keeps ownership explicit
     }
 
     /// <summary>
@@ -103,6 +116,29 @@ internal sealed class ServiceHost : IDisposable
                 problems.ForEach(log.Write);
                 lastProblems = joined;
             }
+
+            PublishState();
+        }
+    }
+
+    /// <summary>Writes state.json when the per-path status changed (the UI watches that file).</summary>
+    private void PublishState()
+    {
+        var entries = engine.Snapshot();
+        var key = string.Join('\n', entries.Select(e => $"{e.Path}|{e.Status}|{e.Error}|{e.Since:O}"));
+        if (key == lastState && File.Exists(stateFile))
+        {
+            return;
+        }
+
+        try
+        {
+            new ServiceState(stopped ? 0 : Environment.ProcessId, DateTime.Now, entries).Save(stateFile);
+            lastState = key;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Write($"state.json not written: {ex.Message}");
         }
     }
 

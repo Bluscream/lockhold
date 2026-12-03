@@ -3,5 +3,9 @@ LockHold\par
 \par
 Private tool. Provided as is, without warranty of any kind.\par
 \par
-LockHold runs a Windows service as LocalSystem that keeps the files and folders listed in C:\\ProgramData\\LockHold\\config.json open, so they cannot be deleted, renamed or overwritten while the service runs. Stop the service or remove entries in the LockHold app to release them.\par
+LockHold installs the Windows service "LockHold" (LocalSystem). It keeps the files and folders listed in C:\\ProgramData\\LockHold\\config.json open so other programs cannot write, rename or delete them while the service runs. Manage the list with the LockHold app in the Start menu.\par
+\par
+Notes:\par
+- Installing an update restarts the service; the locks are released for a few seconds meanwhile.\par
+- Uninstalling removes the program and the service but keeps C:\\ProgramData\\LockHold (your list of paths and the log).\par
 }

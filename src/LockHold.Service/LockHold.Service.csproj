@@ -4,7 +4,7 @@
     <TargetFramework>net11.0-windows</TargetFramework>
     <AssemblyName>LockHold.Service</AssemblyName>
     <RootNamespace>LockHold</RootNamespace>
-    <Version>1.0.0</Version>
+    <ApplicationIcon>..\LockHold.UI\lockhold.ico</ApplicationIcon>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>

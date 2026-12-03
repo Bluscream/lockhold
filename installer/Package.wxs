@@ -6,14 +6,21 @@
     <SummaryInformation Description="LockHold: keeps files and folders in use so nothing can delete or replace them" />
     <MajorUpgrade DowngradeErrorMessage="A newer LockHold is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
-    <Icon Id="LockHoldIcon" SourceFile="$(PublishDir)\LockHold.UI.exe" />
-    <Property Id="ARPPRODUCTICON" Value="LockHoldIcon" />
-    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
-    <ui:WixUI Id="WixUI_InstallDir" />
+    <!-- ICE50: an advertised shortcut's icon must carry the key file's extension; the exe embeds lockhold.ico. -->
+    <Icon Id="LockHoldIcon.exe" SourceFile="$(PublishDir)\LockHold.UI.exe" />
+    <Property Id="ARPPRODUCTICON" Value="LockHoldIcon.exe" />
+    <!-- No install-folder choice: a SYSTEM service binary must live in admin-only Program Files. -->
+    <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+
+    <!-- The management window holds no locks; close it so its files can be replaced. -->
+    <util:CloseApplication Id="CloseUi" Target="LockHold.UI.exe" CloseMessage="yes" RebootPrompt="no" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="LockHold" />
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="LockHold" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
 
@@ -24,6 +31,15 @@
         <Exclude Files="$(PublishDir)\LockHold.UI.exe" />
         <Exclude Files="$(PublishDir)\**\*.pdb" />
       </Files>
+
+      <!-- Config/log folder exists before the service first starts, with its final ACL:
+           owner Administrators, SYSTEM + Administrators full control, Users read. Kept on uninstall
+           (it holds your list of paths); delete C:\ProgramData\LockHold by hand to remove it. -->
+      <Component Id="DataFolder" Directory="DATAFOLDER" Guid="3B0E8E5A-7F21-4C4A-9E0B-6A1D2C9F7E10" Permanent="yes">
+        <CreateFolder>
+          <PermissionEx Sddl="O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)" />
+        </CreateFolder>
+      </Component>
 
       <Component Id="ServiceExe" Directory="INSTALLFOLDER">
         <File Id="ServiceExeFile" Source="$(PublishDir)\LockHold.Service.exe" KeyPath="yes" />
@@ -38,7 +54,7 @@
 
       <Component Id="UiExe" Directory="INSTALLFOLDER">
         <File Id="UiExeFile" Source="$(PublishDir)\LockHold.UI.exe" KeyPath="yes">
-          <Shortcut Id="UiStartMenu" Directory="ProgramMenuFolder" Name="LockHold"
+          <Shortcut Id="UiStartMenu" Directory="ProgramMenuFolder" Name="LockHold" Icon="LockHoldIcon.exe"
                     Description="Manage files and folders kept in use" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
         </File>
       </Component>

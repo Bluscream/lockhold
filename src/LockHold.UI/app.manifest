@@ -4,7 +4,8 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- Managing a SYSTEM task and the admin-only config needs elevation. -->
+        <!-- Editing the admin-only config and controlling the service need elevation.
+             Drag and drop from Explorer still works via WM_DROPFILES + ChangeWindowMessageFilterEx. -->
         <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
       </requestedPrivileges>
     </security>

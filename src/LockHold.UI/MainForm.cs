@@ -2,74 +2,153 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace LockHold;
 
-/// <summary>Path list + service controls + live log. The service reloads config.json on every save.</summary>
+/// <summary>
+/// Easy-File-Locker-style main window: menu bar, toolbar, entry list with Readable/Writable/
+/// Deletable columns, activity log and status bar. Shows the service's own per-path state
+/// (state.json) and never probes paths on the UI thread.
+/// </summary>
 internal sealed partial class MainForm : Form
 {
-    private readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, AllowDrop = true };
-    private readonly TextBox logBox = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font(FontFamily.GenericMonospace, 9f) };
-    private readonly Label serviceLabel = new() { AutoSize = true, Padding = new Padding(0, 8, 12, 0) };
-    private readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 2000 };
+    private readonly ConfigStore store = new(Paths.ConfigFile);
+    private readonly ListView list = new()
+    {
+        Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false,
+        GridLines = true, MultiSelect = true, ShowItemToolTips = true,
+    };
+    private readonly Label emptyHint = new()
+    {
+        Text = "Nothing is held yet.\r\nDrop files or folders here, press Insert, or paste with Ctrl+V.",
+        AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = SystemColors.GrayText,
+    };
+    private readonly Label banner = new()
+    {
+        Dock = DockStyle.Top, AutoSize = false, Height = 30, Visible = false, TextAlign = ContentAlignment.MiddleLeft,
+        Padding = new Padding(8, 0, 8, 0), BackColor = Color.FromArgb(0xFF, 0xF4, 0xCE), ForeColor = Color.FromArgb(0x5C, 0x3C, 0x00),
+    };
+    private readonly ImageList statusImages = new() { ColorDepth = ColorDepth.Depth32Bit };
+    private readonly StatusStrip statusStrip = new();
+    private readonly ToolStripStatusLabel serviceStatus = new() { ImageAlign = ContentAlignment.MiddleLeft };
+    private readonly ToolStripStatusLabel heldStatus = new();
+    private readonly ToolStripStatusLabel messageStatus = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly System.Windows.Forms.Timer serviceTimer = new() { Interval = 2000 };
+    private readonly FileSystemWatcher dataWatcher = new() { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
     private LockConfig config = LockConfig.Empty;
+    private ServiceState? state;
+    private ServiceRunState runState = ServiceRunState.NotInstalled;
+    private bool configReadable = true;
+    private bool busy;
 
     internal MainForm()
     {
         Text = "LockHold";
-        Width = 980;
-        Height = 640;
-        MinimumSize = new Size(640, 400);
-        list.Columns.Add("Path", 560);
-        list.Columns.Add("Type", 70);
-        list.Columns.Add("Share", 70);
-        list.Columns.Add("Status", 110);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = SystemFonts.MessageBoxFont ?? Font;
+        ClientSize = new Size(900, 560);
+        MinimumSize = new Size(640, 420);
+        Icon = AppIcon.Window;
+        KeyPreview = true;
+        CreateCommands();
         BuildLayout();
-        list.DragEnter += (_, e) => e.Effect = e.Data?.GetDataPresent(DataFormats.FileDrop) == true ? DragDropEffects.Copy : DragDropEffects.None;
-        list.DragDrop += (_, e) => AddPaths(e.Data?.GetData(DataFormats.FileDrop) as string[] ?? []);
-        list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) { RemoveSelected(); } };
-        refreshTimer.Tick += (_, _) => RefreshStatus();
-        Load += (_, _) => { ReloadConfig(); RefreshStatus(); refreshTimer.Start(); };
+        WireEvents();
     }
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "Buttons, panels and the split container are added to Controls; the Form disposes its control tree.")]
+        Justification = "Menus, toolbar, panels and split container join the Controls tree, which the Form disposes.")]
     private void BuildLayout()
     {
-        var pathBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
-        pathBar.Controls.AddRange([
-            MakeButton("Add file…", AddFileClicked),
-            MakeButton("Add folder…", AddFolderClicked),
-            MakeButton("Remove", (_, _) => RemoveSelected()),
-            MakeButton("Toggle share (None/Read)", (_, _) => ToggleShare()),
-        ]);
-        var serviceBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
-        serviceBar.Controls.AddRange([
-            serviceLabel,
-            MakeButton("Start", (_, _) => RunServiceAction(ServiceManager.Start)),
-            MakeButton("Stop", (_, _) => RunServiceAction(ServiceManager.Stop)),
-            MakeButton("Restart", (_, _) => RunServiceAction(ServiceManager.Restart)),
-        ]);
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 330 };
+        foreach (var (name, width, align) in new[]
+        {
+            ("#", 40, HorizontalAlignment.Right), ("Path", 420, HorizontalAlignment.Left), ("Type", 64, HorizontalAlignment.Left),
+            ("Readable", 74, HorizontalAlignment.Center), ("Writable", 74, HorizontalAlignment.Center),
+            ("Deletable", 74, HorizontalAlignment.Center), ("Status", 200, HorizontalAlignment.Left),
+        })
+        {
+            _ = list.Columns.Add(name, LogicalToDeviceUnits(width), align);
+        }
+
+        BuildStatusImages();
+        list.SmallImageList = statusImages;
+        list.Controls.Add(emptyHint);
+
+        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, FixedPanel = FixedPanel.Panel2 };
         split.Panel1.Controls.Add(list);
-        split.Panel2.Controls.Add(logBox);
+        split.Panel2.Controls.Add(BuildLogPanel());
+        statusStrip.Items.AddRange([serviceStatus, heldStatus, messageStatus]);
+
         Controls.Add(split);
-        Controls.Add(serviceBar);
-        Controls.Add(pathBar);
+        Controls.Add(banner);
+        Controls.Add(BuildToolbar());
+        Controls.Add(BuildMenu());
+        Controls.Add(statusStrip);
+        Shown += (_, _) => split.SplitterDistance = Math.Max(120, split.Height - LogicalToDeviceUnits(170));
     }
 
-    private static Button MakeButton(string text, EventHandler onClick)
+    private void BuildStatusImages()
     {
-        var b = new Button { Text = text, AutoSize = true };
-        b.Click += onClick;
-        return b;
+        var size = LogicalToDeviceUnits(16);
+        statusImages.ImageSize = new Size(size, size);
+        statusImages.Images.Add("held", Glyphs.Render(Glyphs.Lock, size, Glyphs.Green));
+        statusImages.Images.Add("waiting", Glyphs.Render(Glyphs.Clock, size, SystemColors.GrayText));
+        statusImages.Images.Add("failed", Glyphs.Render(Glyphs.Warning, size, Glyphs.Red));
+        statusImages.Images.Add("off", Glyphs.Render(Glyphs.Lock, size, SystemColors.GrayText));
+    }
+
+    private void WireEvents()
+    {
+        list.DoubleClick += (_, _) => EditSelected();
+        list.Resize += (_, _) => FitPathColumn();
+        list.SelectedIndexChanged += (_, _) => UpdateCommandState();
+        list.ContextMenuStrip = BuildContextMenu();
+        serviceTimer.Tick += (_, _) => PollService();
+        Load += (_, _) => OnFirstLoad();
+        HandleCreated += (_, _) => ShellDrop.Enable(Handle);
+    }
+
+    private void OnFirstLoad()
+    {
+        ReloadConfig();
+        ReloadState();
+        PollService();
+        LoadLogTail();
+        StartWatching();
+        serviceTimer.Start();
+        FitPathColumn();
+    }
+
+    /// <summary>Path column takes the remaining width so there is no dead space right of Status.</summary>
+    private void FitPathColumn()
+    {
+        var others = list.Columns.Cast<ColumnHeader>().Where(c => c.Index != 1).Sum(c => c.Width);
+        list.Columns[1].Width = Math.Max(LogicalToDeviceUnits(200), list.ClientSize.Width - others - 4);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == Native.WmDropFiles)
+        {
+            AddPaths(ShellDrop.Files(m.WParam), "dropped");
+            return;
+        }
+
+        base.WndProc(ref m);
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            refreshTimer.Dispose();
+            serviceTimer.Dispose();
+            dataWatcher.Dispose();
+            statusImages.Dispose();
             list.Dispose();
-            logBox.Dispose();
-            serviceLabel.Dispose();
+            emptyHint.Dispose();
+            banner.Dispose();
+            statusStrip.Dispose();
+            serviceStatus.Dispose();
+            heldStatus.Dispose();
+            messageStatus.Dispose();
+            DisposeLog();
+            DisposeCommands();
         }
 
         base.Dispose(disposing);
