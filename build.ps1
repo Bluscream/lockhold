@@ -4,10 +4,24 @@
   Output: artifacts\LockHold-<version>-x64.msi
 #>
 [CmdletBinding()]
-param([string]$Version = '1.0.0')
+param(
+  [string]$Version = '1.0.0',
+  # Where to build when the repo sits on a Btrfs (WinBtrfs) volume, which Windows tends to corrupt.
+  [string]$NtfsBuildDir = 'G:\_TEMP\build\lockhold'
+)
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+
+$fs = (Get-Volume -DriveLetter $root.Substring(0, 1) -ErrorAction SilentlyContinue).FileSystemType
+if ("$fs" -match 'btrfs|Unknown' -or ((fsutil fsinfo volumeinfo "$($root.Substring(0, 2))\" 2>$null) -match 'btrfs')) {
+  Write-Host "==> repo is on Btrfs; building in a fresh clone at $NtfsBuildDir"
+  if (Test-Path $NtfsBuildDir) { Remove-Item -Recurse -Force $NtfsBuildDir }
+  git clone -q $root $NtfsBuildDir
+  if ($LASTEXITCODE -ne 0) { throw 'clone to NTFS failed' }
+  & (Join-Path $NtfsBuildDir 'build.ps1') -Version $Version -NtfsBuildDir $NtfsBuildDir
+  return
+}
 $publish = Join-Path $root 'artifacts\publish'
 
 function Invoke-Step([string]$Name, [scriptblock]$Command) {
