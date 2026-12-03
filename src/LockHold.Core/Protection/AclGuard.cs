@@ -27,19 +27,26 @@ internal sealed class AclGuard(string backupFile, Action<string> log)
 
     internal IEnumerable<string> ProtectedPaths => backups.Keys;
 
-    internal ModeResult Apply(string path)
+    internal bool IsGuarded(string path) => backups.ContainsKey(path);
+
+    /// <param name="inheritToContents">Folders only: the deny rule is inherited by everything inside.</param>
+    internal ModeResult Apply(string path, bool inheritToContents = false)
     {
         try
         {
-            if (Native.Attributes(path) is null)
+            if (Native.Attributes(path) is not { } attributes)
             {
                 return new ModeResult(ModeNames.DenyAcl, false, "path does not exist (yet)");
             }
 
+            var inherit = inheritToContents && LockProbe.IsDirectory(attributes)
+                ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit
+                : InheritanceFlags.None;
+            var scope = inherit == InheritanceFlags.None ? "deny rule" : "deny rule (also on contents)";
             var security = Read(path);
-            if (HasDeny(security))
+            if (HasDeny(security, inherit))
             {
-                return new ModeResult(ModeNames.DenyAcl, true, "deny rule in place");
+                return new ModeResult(ModeNames.DenyAcl, true, $"{scope} in place");
             }
 
             if (!backups.ContainsKey(path))
@@ -48,10 +55,16 @@ internal sealed class AclGuard(string backupFile, Action<string> log)
                 Save();
             }
 
-            security.AddAccessRule(new FileSystemAccessRule(Everyone, Denied, AccessControlType.Deny));
+            // Replace a rule with the other inheritance setting (the user toggled "contents too").
+            foreach (var flags in new[] { InheritanceFlags.None, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit })
+            {
+                _ = security.RemoveAccessRule(new FileSystemAccessRule(Everyone, Denied, flags, PropagationFlags.None, AccessControlType.Deny));
+            }
+
+            security.AddAccessRule(new FileSystemAccessRule(Everyone, Denied, inherit, PropagationFlags.None, AccessControlType.Deny));
             Write(path, security);
-            log($"permissions: deny rule added on {path}");
-            return new ModeResult(ModeNames.DenyAcl, true, "deny rule added");
+            log($"permissions: {scope} added on {path}");
+            return new ModeResult(ModeNames.DenyAcl, true, $"{scope} added");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -86,10 +99,10 @@ internal sealed class AclGuard(string backupFile, Action<string> log)
         }
     }
 
-    private static bool HasDeny(FileSystemSecurity security) =>
+    private static bool HasDeny(FileSystemSecurity security, InheritanceFlags inherit) =>
         security.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
             .Any(r => r.AccessControlType == AccessControlType.Deny && Everyone.Equals(r.IdentityReference)
-                      && (r.FileSystemRights & Denied) == Denied);
+                      && (r.FileSystemRights & Denied) == Denied && r.InheritanceFlags == inherit);
 
     private static FileSystemSecurity Read(string path) =>
         Directory.Exists(path)

@@ -67,6 +67,7 @@ internal sealed partial class MainForm
         system.DropDownItems.AddRange([
             MenuItemFor(cmdStart), MenuItemFor(cmdStop), MenuItemFor(cmdRestart), new ToolStripSeparator(),
             blockShutdownItem, autostartItem, new ToolStripSeparator(),
+            new ToolStripMenuItem("&Notifications via ntfy…", null, (_, _) => EditNtfyUrl()),
             new ToolStripMenuItem("Set up S&ysmon…", null, (_, _) => SetupSysmon()),
             new ToolStripMenuItem("Remove Sysmon", null, (_, _) => RemoveSysmon()),
             new ToolStripSeparator(),

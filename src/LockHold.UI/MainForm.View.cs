@@ -37,6 +37,9 @@ internal sealed partial class MainForm
             case "LOCKHOLD.LOG":
                 TailLog();
                 break;
+            case "ALERTS.JSONL":
+                ShowNewAlerts();
+                break;
         }
     }
 
@@ -181,6 +184,9 @@ internal sealed partial class MainForm
         e.Placeholder ? ModeNames.Placeholder : null,
         e.BlockLoad ? ModeNames.BlockLoad : null,
         e.BlockNewExecutables ? ModeNames.BlockNewExecutables : null,
+        e.Hide ? ModeNames.Hide : null,
+        e.ControlledFolder ? ModeNames.ControlledFolder : null,
+        e.Notify ? ModeNames.Notify : null,
     }.OfType<string>());
 
     /// <summary>A failing mode wins over the handle status, so problems are never hidden behind "Held".</summary>

@@ -99,6 +99,7 @@ internal sealed class ServiceHost : IDisposable
         Stop();
         engine.Dispose();   // already disposed by Stop; idempotent, keeps ownership explicit
         shutdownGuard?.Dispose();
+        protections.Dispose();
     }
 
     /// <summary>

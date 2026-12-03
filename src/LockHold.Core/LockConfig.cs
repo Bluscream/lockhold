@@ -29,10 +29,25 @@ internal sealed record LockEntry(string Path, ShareMode Share)
 
     /// <summary>Sysmon FileBlockExecutable: no new .exe/.dll/.sys may be created in this folder.</summary>
     public bool BlockNewExecutables { get; init; }
+
+    /// <summary>With <see cref="DenyAcl"/> on a folder: the deny rule is inherited by everything inside.</summary>
+    public bool DenyAclContents { get; init; }
+
+    /// <summary>Hidden + System attributes (Explorer's default view hides it); original attributes restored.</summary>
+    public bool Hide { get; init; }
+
+    /// <summary>Defender Controlled Folder Access protects this folder (system-wide CFA is switched on).</summary>
+    public bool ControlledFolder { get; init; }
+
+    /// <summary>Report blocked attempts (App Control, Sysmon, refused permissions) as notifications.</summary>
+    public bool Notify { get; init; }
 }
 
-/// <summary>Global options. BlockShutdown: object to shutdown/restart while at least one path is held.</summary>
-internal sealed record LockSettings(bool BlockShutdown = false)
+/// <summary>
+/// Global options. BlockShutdown: object to shutdown/restart while at least one path is held.
+/// NtfyUrl: optional ntfy topic URL (e.g. https://ntfy.example/lockhold) that alerts are POSTed to.
+/// </summary>
+internal sealed record LockSettings(bool BlockShutdown = false, string? NtfyUrl = null)
 {
     internal static LockSettings Default { get; } = new();
 }
@@ -70,7 +85,8 @@ internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
             throw new InvalidDataException("config lists entries but none of them is usable");
         }
 
-        return new LockConfig(entries) { Settings = new LockSettings(raw.Settings?.BlockShutdown ?? false) };
+        var ntfy = raw.Settings?.NtfyUrl is { } u && Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? u : null;
+        return new LockConfig(entries) { Settings = new LockSettings(raw.Settings?.BlockShutdown ?? false, ntfy) };
     }
 
     private static List<LockEntry> Sanitize(IEnumerable<RawEntry?> entries, Action<string> warn)
@@ -106,6 +122,10 @@ internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
                 Placeholder = e.Placeholder ?? false,
                 BlockLoad = e.BlockLoad ?? false,
                 BlockNewExecutables = e.BlockNewExecutables ?? false,
+                DenyAclContents = e.DenyAclContents ?? false,
+                Hide = e.Hide ?? false,
+                ControlledFolder = e.ControlledFolder ?? false,
+                Notify = e.Notify ?? false,
             });
         }
 
@@ -155,9 +175,13 @@ internal sealed record RawEntry(string? Path, ShareMode? Share)
     public bool? Placeholder { get; init; }
     public bool? BlockLoad { get; init; }
     public bool? BlockNewExecutables { get; init; }
+    public bool? DenyAclContents { get; init; }
+    public bool? Hide { get; init; }
+    public bool? ControlledFolder { get; init; }
+    public bool? Notify { get; init; }
 }
 
-internal sealed record RawSettings(bool? BlockShutdown);
+internal sealed record RawSettings(bool? BlockShutdown, string? NtfyUrl);
 
 internal sealed record RawConfig(IReadOnlyList<RawEntry?>? Entries, RawSettings? Settings);
 

@@ -2,16 +2,20 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace LockHold;
 
-/// <summary>Path + protection modes, each with a short explanation of what it does and does not cover.</summary>
+/// <summary>Path + protection modes in two groups, each mode with a short explanation of what it covers.</summary>
 internal sealed class EntryDialog : Form
 {
-    private readonly TextBox pathBox = new() { Width = 440 };
+    private readonly TextBox pathBox = new() { Width = 560 };
     private readonly CheckBox hold = new() { Text = "&Keep in use (held open by the service)", AutoSize = true, Checked = true };
     private readonly CheckBox readable = new() { Text = "Other programs may still &read it", AutoSize = true, Margin = new Padding(24, 0, 0, 4) };
     private readonly CheckBox denyAcl = new() { Text = "&Deny changes via permissions", AutoSize = true };
-    private readonly CheckBox placeholder = new() { Text = "&Placeholder: keep an empty, locked folder at this path", AutoSize = true };
-    private readonly CheckBox blockLoad = new() { Text = "Block &loading as program or DLL (Windows App Control)", AutoSize = true };
-    private readonly CheckBox blockNew = new() { Text = "Block &new programs/DLLs in this folder (Sysmon)", AutoSize = true };
+    private readonly CheckBox denyContents = new() { Text = "Also everything &inside (folders)", AutoSize = true, Margin = new Padding(24, 0, 0, 4) };
+    private readonly CheckBox placeholder = new() { Text = "&Placeholder: keep an empty, locked folder here", AutoSize = true };
+    private readonly CheckBox hide = new() { Text = "&Hide (hidden + system attributes)", AutoSize = true };
+    private readonly CheckBox blockLoad = new() { Text = "Block &loading as program/DLL (App Control)", AutoSize = true };
+    private readonly CheckBox blockNew = new() { Text = "Block &new programs/DLLs in the folder (Sysmon)", AutoSize = true };
+    private readonly CheckBox cfa = new() { Text = "&Controlled Folder Access (Defender)", AutoSize = true };
+    private readonly CheckBox notify = new() { Text = "N&otify me about blocked attempts", AutoSize = true };
     private readonly Label pathHint = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
@@ -30,11 +34,14 @@ internal sealed class EntryDialog : Form
         Padding = new Padding(10);
         LoadEntry(entry);
 
+        var groups = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        groups.Controls.AddRange([BuildLockGroup(), BuildWindowsGroup()]);
         var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill };
-        layout.Controls.AddRange([BuildPathRow(), pathHint, BuildModes(), BuildButtons()]);
+        layout.Controls.AddRange([BuildPathRow(), pathHint, groups, BuildButtons()]);
         Controls.Add(layout);
         pathBox.TextChanged += (_, _) => UpdateApplicability();
         hold.CheckedChanged += (_, _) => readable.Enabled = hold.Checked;
+        denyAcl.CheckedChanged += (_, _) => UpdateApplicability();
         placeholder.CheckedChanged += (_, _) => UpdateApplicability();
         UpdateApplicability();
     }
@@ -49,9 +56,13 @@ internal sealed class EntryDialog : Form
         readable.Checked = e.Share == ShareMode.Read;
         readable.Enabled = e.Hold;
         denyAcl.Checked = e.DenyAcl;
+        denyContents.Checked = e.DenyAclContents;
         placeholder.Checked = e.Placeholder;
+        hide.Checked = e.Hide;
         blockLoad.Checked = e.BlockLoad;
         blockNew.Checked = e.BlockNewExecutables;
+        cfa.Checked = e.ControlledFolder;
+        notify.Checked = e.Notify;
     }
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Owned by the Controls tree.")]
@@ -66,25 +77,34 @@ internal sealed class EntryDialog : Form
         return row;
     }
 
+    private GroupBox BuildLockGroup() => Group("Lock the path",
+        hold, Explain("Nobody can write, rename, move or delete it, not even SYSTEM or an admin, while the service runs. " +
+                      "Locked as soon as it appears if it does not exist yet."),
+        readable,
+        denyAcl, Explain("Deny rule for Everyone: no writing, no new files in a folder, no attribute changes, no taking ownership. " +
+                         "Stays when the service stops. Not: deleting via the parent folder, an admin removing it. Undone exactly."),
+        denyContents,
+        placeholder, Explain("An empty folder with this name, so no file of this name can ever appear here (e.g. a DLL an updater " +
+                             "keeps restoring). Needs a free path."),
+        hide, Explain("Explorer's default view no longer shows it. Cosmetic only: dir /a or any program still sees it. " +
+                      "Original attributes restored."));
+
+    private GroupBox BuildWindowsGroup() => Group("Windows protection features",
+        blockLoad, Explain("LockHold's App Control (WDAC) policy: Windows refuses to load this file, or anything in this folder, " +
+                           "as program or DLL, for every process. Everything else stays allowed. No reboot."),
+        blockNew, Explain("Sysmon removes any new file with program content (.exe/.dll/.sys, also renamed) in the folder (for a file: " +
+                          "its folder). Needs System → Set up Sysmon…"),
+        cfa, Explain("Defender blocks untrusted programs from changing or deleting existing files in the folder. System-wide: " +
+                     "switches CFA on, which also guards Documents, Pictures etc. Does not stop new files. Restored when unused."),
+        notify, Explain("Tray notification (and ntfy, if set under System) when App Control, Sysmon or the permissions block " +
+                        "something here. Attempts against \"Keep in use\" alone are not logged by Windows."));
+
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Owned by the Controls tree.")]
-    private GroupBox BuildModes()
+    private static GroupBox Group(string title, params Control[] controls)
     {
-        var group = new GroupBox { Text = "Protection (choose one or more)", AutoSize = true, Padding = new Padding(10) };
+        var group = new GroupBox { Text = title, AutoSize = true, Padding = new Padding(10) };
         var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        flow.Controls.AddRange([
-            hold, Explain("Nobody can write, rename, move or delete it, not even SYSTEM or an administrator, while the LockHold service runs. " +
-                          "A path that does not exist yet is locked as soon as it appears."),
-            readable,
-            denyAcl, Explain("Adds a deny rule for Everyone: no writing, no new files inside a folder, no attribute changes, no taking ownership. " +
-                             "Stays in effect when the service stops. Does not stop deleting through the parent folder's rights, and an " +
-                             "administrator can remove it, so combine with \"Keep in use\". The original permissions are restored when you untick it."),
-            placeholder, Explain("Creates an empty folder with this name, so no file called like this can ever be written here (e.g. a DLL an " +
-                                 "updater keeps restoring). With \"Keep in use\" the folder cannot be removed either. Not possible if a file already exists here."),
-            blockLoad, Explain("Adds this path to LockHold's Windows App Control (WDAC) policy: Windows refuses to load it as a program or DLL, " +
-                               "for every process, from now on. Everything else stays allowed. Survives reboots; removed when you untick it."),
-            blockNew, Explain("Sysmon (Microsoft Sysinternals) deletes any new file with program content (.exe/.dll/.sys, also renamed ones) " +
-                              "created in this folder (for a file entry: the folder it is in). Needs Sysmon set up by LockHold: System menu → Set up Sysmon…"),
-        ]);
+        flow.Controls.AddRange(controls);
         group.Controls.Add(flow);
         return group;
     }
@@ -93,7 +113,7 @@ internal sealed class EntryDialog : Form
     {
         Text = text,
         AutoSize = true,
-        MaximumSize = new Size(LogicalToDeviceUnits(560), 0),
+        MaximumSize = new Size(LogicalToDeviceUnits(360), 0),
         ForeColor = SystemColors.GrayText,
         Margin = new Padding(LogicalToDeviceUnits(20), 0, 0, LogicalToDeviceUnits(8)),
     };
@@ -123,18 +143,11 @@ internal sealed class EntryDialog : Form
             placeholder.Checked = false;
         }
 
-        // On a placeholder (a folder named like the file) the rule still makes sense: should a real file
-        // ever replace the folder, Windows refuses to load it.
-        blockLoad.Enabled = !isDir || placeholder.Checked;
-        if (!blockLoad.Enabled)
-        {
-            blockLoad.Checked = false;
-        }
-
+        denyContents.Enabled = denyAcl.Checked && !isFile;
         var sysmon = SysmonRules.IsInstalled() && File.Exists(SysmonRules.MarkerFile(Paths.DataDir));
-        pathHint.Text = (isFile ? "Existing file." : isDir ? "Existing folder." : text.Length > 0 ? "Does not exist yet." : string.Empty)
-            + (isFile ? " (Placeholder needs a free path.)" : string.Empty)
-            + (isDir && !placeholder.Checked ? " (Blocking loading applies to files or placeholders.)" : string.Empty)
+        pathHint.Text = (isFile ? "Existing file. (Placeholder needs a free path.)"
+                : isDir ? (placeholder.Checked ? "Existing folder (placeholder)." : "Existing folder: App Control blocks everything inside it.")
+                : text.Length > 0 ? "Does not exist yet." : string.Empty)
             + (sysmon ? string.Empty : "  Sysmon is not set up yet.");
     }
 
@@ -160,9 +173,20 @@ internal sealed class EntryDialog : Form
 
     private void OkClicked(object? sender, EventArgs e)
     {
-        if (!hold.Checked && !denyAcl.Checked && !placeholder.Checked && !blockLoad.Checked && !blockNew.Checked)
+        if (!new[] { hold, denyAcl, placeholder, hide, blockLoad, blockNew, cfa }.Any(c => c.Checked))
         {
-            _ = MessageBox.Show(this, "Choose at least one kind of protection.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _ = MessageBox.Show(this, "Choose at least one kind of protection (Notify alone protects nothing).", Text,
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            DialogResult = DialogResult.None;
+            return;
+        }
+
+        if (cfa.Checked && MessageBox.Show(this,
+                "Controlled Folder Access is system-wide: LockHold switches it on, which also protects Documents, Pictures and other " +
+                "default folders against untrusted programs (games or tools saving there may be blocked and need allowing in " +
+                "Windows Security). It is restored when no entry uses it.\n\nContinue?",
+                "Controlled Folder Access", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
             DialogResult = DialogResult.None;
             return;
         }
@@ -173,9 +197,13 @@ internal sealed class EntryDialog : Form
             {
                 Hold = hold.Checked,
                 DenyAcl = denyAcl.Checked,
+                DenyAclContents = denyAcl.Checked && denyContents.Checked,
                 Placeholder = placeholder.Checked,
+                Hide = hide.Checked,
                 BlockLoad = blockLoad.Checked,
                 BlockNewExecutables = blockNew.Checked,
+                ControlledFolder = cfa.Checked,
+                Notify = notify.Checked,
             };
         }
         catch (ArgumentException ex)
@@ -194,9 +222,13 @@ internal sealed class EntryDialog : Form
             hold.Dispose();
             readable.Dispose();
             denyAcl.Dispose();
+            denyContents.Dispose();
             placeholder.Dispose();
+            hide.Dispose();
             blockLoad.Dispose();
             blockNew.Dispose();
+            cfa.Dispose();
+            notify.Dispose();
             pathHint.Dispose();
         }
 

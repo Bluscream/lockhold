@@ -10,4 +10,7 @@ internal static class ModeNames
     internal const string Placeholder = "Placeholder";
     internal const string BlockLoad = "No loading";
     internal const string BlockNewExecutables = "No new programs";
+    internal const string Hide = "Hidden";
+    internal const string ControlledFolder = "Controlled folder";
+    internal const string Notify = "Notify";
 }

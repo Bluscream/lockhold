@@ -126,6 +126,7 @@ internal sealed partial class MainForm : Form
         ReloadState();
         PollService();
         LoadLogTail();
+        ShowNewAlerts();   // first call only remembers the current end of alerts.jsonl
         StartWatching();
         serviceTimer.Start();
         FitPathColumn();

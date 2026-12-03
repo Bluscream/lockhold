@@ -19,6 +19,23 @@ Chosen in the edit dialog, each with an explanation there. All verified live on 
 | **Placeholder** | empty folder at the path (held when combined with "Keep in use") | any *file* of that name appearing (e.g. a DLL an updater restores) | needs the path to be free (no existing file) |
 | **Block loading** | LockHold's Windows App Control (WDAC) policy: AllowAll + user-mode CI + deny FilePath rules, via ConfigCI + CiTool, no reboot | loading the file as program/DLL by any process | everything else stays allowed; script enforcement off (PowerShell keeps FullLanguage) |
 | **No new programs** | Sysmon `FileBlockExecutable` rule group "LockHold" | new files with executable content (.exe/.dll/.sys, also renamed) in the folder: Sysmon removes them | needs System → *Set up Sysmon…*; LockHold never touches a Sysmon it did not install |
+| **Deny permissions: contents too** | the deny ACE is inherited by everything inside the folder | writing/attribute changes on all files inside | same limits as the deny rule |
+| **Hide** | Hidden + System attributes; originals restored | Explorer's default view | cosmetic only (`dir /a` and every program still see it) |
+| **Controlled Folder Access** | Defender CFA: folder added, CFA switched on, LockHold service allowed; previous CFA mode restored when unused | untrusted programs changing/deleting existing files | **system-wide** (also guards Documents etc.); does not stop new files |
+| **Notify** | alerts from CodeIntegrity 3077, Sysmon 27 and Security 4656 (failure audit rule + "File System" failure auditing, both restored) | — (reports) | tray notification + optional ntfy POST; attempts against a held handle alone are not logged by Windows |
+
+Block loading on a folder covers everything inside it (`folder\*`); on a placeholder it covers that
+exact name.
+
+### Not offered
+
+- **A Defender "block this file/path" rule**: file-hash/path indicators exist only in Microsoft
+  Defender for Endpoint (paid cloud service); local Defender has exclusions (the opposite) and ASR rules
+  (behaviours, not paths).
+- **Third-party file-system drivers** such as Easy File Locker's `xlkfs.sys`: unmaintained since ~2010,
+  undocumented interface, unclear under Secure Boot/HVCI and the vulnerable-driver blocklist, and a
+  file-hiding driver next to game anti-cheat risks the account. Hiding and denying reads properly would
+  need ProjFS (planned as an experiment) or a self-signed minifilter (not without an EV certificate).
 
 Stopping the service releases only the handles; permissions, App Control and Sysmon rules stay until
 the mode is unticked or the entry removed (then everything is undone; a placeholder folder is left).
