@@ -17,7 +17,12 @@ internal static partial class Program
         }
 
         ApplicationConfiguration.Initialize();
-        using var form = new MainForm { StartHidden = args.Contains("--tray", StringComparer.OrdinalIgnoreCase) };
+        using var form = new MainForm();
+        if (args.Contains("--tray", StringComparer.OrdinalIgnoreCase))
+        {
+            form.StartInTray();
+        }
+
         Application.Run(form);
     }
 

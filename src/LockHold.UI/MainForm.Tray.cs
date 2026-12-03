@@ -13,10 +13,8 @@ internal sealed partial class MainForm
     private bool exitRequested;
     private bool blockReasonSet;
 
-    internal bool StartHidden
-    {
-        set => startHidden = value;
-    }
+    /// <summary>--tray: create the window (so it can object to shutdowns) but keep it hidden.</summary>
+    internal void StartInTray() => startHidden = true;
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
         Justification = "The context menu and its items are owned by the NotifyIcon, disposed in DisposeTray.")]
