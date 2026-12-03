@@ -30,6 +30,20 @@ starts, and the few seconds during a LockHold update (the service restarts).
 
 Share modes per path: `None` (nobody else may open it) or `Read` (others may read it).
 
+## Optional: block shutdown/restart while protection is active
+
+System menu → *Block shutdown/restart while protection is active* (`"Settings": { "BlockShutdown": true }`
+in `config.json`). Active only while the service runs and holds at least one path:
+
+| Layer | What it does |
+| :--- | :--- |
+| UI (tray) | Objects to a normal shutdown/restart/sign-out; Windows shows "LockHold is preventing shutdown" with the reason. Needs the UI running in your session: System → *Start in tray at logon* (scheduled task, no UAC prompt). Closing the window keeps it in the tray. |
+| Service | Cancels shutdowns with a countdown (`shutdown /r /t N`, tools/updaters that use one) the moment they are requested (System log event 1074 → `AbortSystemShutdown`). |
+| Windows Update | Sets `NoAutoRebootWithLoggedOnUsers` while active and restores the previous value exactly afterwards. |
+
+Cannot be stopped by any program: forced shutdowns (`shutdown /f`, `/p`), *Shut down anyway*, the
+power button, power loss, a bluescreen, Windows Update after its final deadline.
+
 `C:\ProgramData\LockHold` is owned by Administrators, writable only by SYSTEM and Administrators;
 the service re-checks that (and refuses junctions there) on every start.
 
