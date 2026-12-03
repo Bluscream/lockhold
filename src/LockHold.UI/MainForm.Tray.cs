@@ -9,6 +9,8 @@ internal sealed partial class MainForm
     private readonly NotifyIcon tray = new() { Text = "LockHold" };
     private readonly ToolStripMenuItem blockShutdownItem = new("&Block shutdown/restart while protection is active") { CheckOnClick = false };
     private readonly ToolStripMenuItem autostartItem = new("Start in &tray at logon") { CheckOnClick = false };
+    private readonly ToolStripMenuItem trayStatus = new("LockHold") { Enabled = false };
+    private readonly ToolStripMenuItem trayBlockShutdown = new("&Block shutdown/restart while protected") { CheckOnClick = false };
     private bool startHidden;
     private bool exitRequested;
     private bool blockReasonSet;
@@ -22,15 +24,30 @@ internal sealed partial class MainForm
     {
         tray.Icon = AppIcon.Window ?? SystemIcons.Shield;
         var menu = new ContextMenuStrip();
+        var show = new ToolStripMenuItem("&Show LockHold", null, (_, _) => ShowFromTray()) { Font = new Font(menu.Font, FontStyle.Bold) };
         menu.Items.AddRange([
-            new ToolStripMenuItem("&Show LockHold", null, (_, _) => ShowFromTray()),
+            trayStatus,
+            new ToolStripSeparator(),
+            show,
+            MenuItemFor(editCommands[0], withKeys: false, beforeRun: ShowFromTray),
+            MenuItemFor(editCommands[1], withKeys: false, beforeRun: ShowFromTray),
+            new ToolStripSeparator(),
+            MenuItemFor(cmdStart, withKeys: false),
+            MenuItemFor(cmdStop, withKeys: false, beforeRun: ShowFromTray),
+            MenuItemFor(cmdRestart, withKeys: false),
+            trayBlockShutdown,
+            new ToolStripSeparator(),
+            new ToolStripMenuItem("Open &log file", null, (_, _) => OpenPath(Paths.LogFile)),
+            new ToolStripMenuItem("Open &data folder", null, (_, _) => OpenPath(Paths.DataDir)),
             new ToolStripSeparator(),
             new ToolStripMenuItem("E&xit (protection keeps running)", null, (_, _) => ExitApp()),
         ]);
+        menu.Opening += (_, _) => PollService();   // fresh status every time the menu opens
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_, _) => ShowFromTray();
         tray.Visible = true;
         blockShutdownItem.Click += (_, _) => ToggleBlockShutdown();
+        trayBlockShutdown.Click += (_, _) => ToggleBlockShutdown();
         autostartItem.Click += (_, _) => ToggleAutostart();
         FormClosing += OnFormClosing;
     }
@@ -100,8 +117,18 @@ internal sealed partial class MainForm
 
         var text = $"LockHold: {runState}, {held} held{(active ? ", blocking shutdown" : string.Empty)}";
         tray.Text = text.Length > 63 ? text[..63] : text;   // NotifyIcon.Text is limited to 63 chars
-        blockShutdownItem.Checked = config.Settings.BlockShutdown;
+        blockShutdownItem.Checked = trayBlockShutdown.Checked = config.Settings.BlockShutdown;
+        trayStatus.Text = $"●  {RunStateText()} – {held} of {config.Entries.Count} held{(active ? " · blocking shutdown" : string.Empty)}";
+        trayStatus.ForeColor = runState == ServiceRunState.Running ? Glyphs.Green : Glyphs.Red;
     }
+
+    private string RunStateText() => runState switch
+    {
+        ServiceRunState.Running => "Running",
+        ServiceRunState.Stopped => "Stopped",
+        ServiceRunState.Pending => "Starting/stopping",
+        _ => "Service not installed",
+    };
 
     private void ToggleBlockShutdown()
     {
@@ -129,6 +156,8 @@ internal sealed partial class MainForm
         tray.Dispose();
         blockShutdownItem.Dispose();
         autostartItem.Dispose();
+        trayStatus.Dispose();
+        trayBlockShutdown.Dispose();
     }
 
     [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]

@@ -15,8 +15,8 @@ stubs that a game would otherwise load), or keep a folder hidden from everything
 | :---: | :---: |
 | ![Main window](docs/screenshots/main-window.png) | ![Edit entry](docs/screenshots/edit-entry.png) |
 | **Main window**: every protected path with its modes, what others may still do (Readable / Writable / Deletable) and the live status reported by the service; activity log below, service state in the status bar. | **Edit entry**: the protection modes in two groups, each with a short explanation. Here a DLL path kept as a locked placeholder folder, blocked from loading, with notifications on. |
-| ![Vault](docs/screenshots/edit-vault.png) | |
-| **Vault (ProjFS)**: the folder's contents are shown only to the allowed programs; everyone else sees an empty folder, cannot delete or rename anything, and overwrites are undone. | |
+| ![Vault](docs/screenshots/edit-vault.png) | ![Tray menu](docs/screenshots/tray-menu.png) |
+| **Vault (ProjFS)**: the folder's contents are shown only to the allowed programs; everyone else sees an empty folder, cannot delete or rename anything, and overwrites are undone. | **Tray menu**: live status, add files/folders, start/stop/restart protection, shutdown blocking, log and data folder. LockHold can start here at logon (System → *Start in tray at logon*). |
 
 ## Protection modes (per entry, combinable)
 
