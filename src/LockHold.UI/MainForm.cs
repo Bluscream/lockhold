@@ -80,7 +80,11 @@ internal sealed partial class MainForm : Form
         Controls.Add(BuildToolbar());
         Controls.Add(BuildMenu());
         Controls.Add(statusStrip);
-        Shown += (_, _) => split.SplitterDistance = Math.Max(120, split.Height - LogicalToDeviceUnits(170));
+        Shown += (_, _) =>
+        {
+            split.SplitterDistance = Math.Max(120, split.Height - LogicalToDeviceUnits(170));
+            RenderLog();   // ScrollToCaret before the window is visible has no effect
+        };
     }
 
     private void BuildStatusImages()
