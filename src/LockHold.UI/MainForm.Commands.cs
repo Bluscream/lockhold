@@ -138,10 +138,10 @@ internal sealed partial class MainForm
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
         Justification = "The glyph image is registered in c.Items and disposed in DisposeCommands; the item joins a menu.")]
-    private ToolStripMenuItem MenuItemFor(UiCommand c, bool withKeys = true, Action? beforeRun = null)
+    private ToolStripMenuItem MenuItemFor(UiCommand c, bool withKeys = true, Action? beforeRun = null, string? text = null)
     {
         var size = LogicalToDeviceUnits(16);
-        var item = new ToolStripMenuItem(c.Text, Glyphs.Render(c.Glyph, size, SystemColors.ControlText), (_, _) =>
+        var item = new ToolStripMenuItem(text ?? c.Text, Glyphs.Render(c.Glyph, size, SystemColors.ControlText), (_, _) =>
         {
             beforeRun?.Invoke();   // e.g. from the tray: show the window first so dialogs are not hidden behind others
             c.Run();
