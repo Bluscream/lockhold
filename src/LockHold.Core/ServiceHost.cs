@@ -10,8 +10,11 @@ internal sealed class ServiceHost : IDisposable
     private readonly string configFile;
     private readonly FileLog log;
     private readonly LockEngine engine;
+    private readonly Lock applyGate = new();
     private FileSystemWatcher? watcher;
     private Timer? timer;
+    private string lastProblems = string.Empty;
+    private bool stopped;
 
     internal ServiceHost(string configFile, FileLog log)
     {
@@ -35,11 +38,33 @@ internal sealed class ServiceHost : IDisposable
 
     internal void Stop()
     {
-        timer?.Dispose();
-        timer = null;
+        lock (applyGate)
+        {
+            if (stopped)
+            {
+                return;
+            }
+
+            stopped = true;
+        }
+
+        using (var done = new ManualResetEvent(false))
+        {
+            // Wait for an in-flight timer callback so it cannot re-acquire handles after release.
+            if (timer?.Dispose(done) == true)
+            {
+                _ = done.WaitOne(TimeSpan.FromSeconds(5));
+            }
+
+            timer?.Dispose();   // idempotent; makes the disposal explicit
+        }
+
         watcher?.Dispose();
-        watcher = null;
-        engine.Dispose();
+        lock (applyGate)
+        {
+            engine.Dispose();
+        }
+
         log.Write("service stop, all locks released");
     }
 
@@ -48,15 +73,36 @@ internal sealed class ServiceHost : IDisposable
         Stop();
     }
 
+    /// <summary>
+    /// Load + reconcile, serialized. On an unreadable or invalid config the current locks are kept:
+    /// releasing everything because of a typo would defeat the purpose of the service.
+    /// </summary>
     private void Apply()
     {
-        try
+        lock (applyGate)
         {
-            engine.Reconcile(LockConfig.Load(configFile));
-        }
-        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException)
-        {
-            log.Write($"config load failed: {ex.Message}");
+            if (stopped)
+            {
+                return;
+            }
+
+            var problems = new List<string>();
+            try
+            {
+                engine.Reconcile(LockConfig.Load(configFile, problems.Add));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+                                          or System.Text.Json.JsonException or ArgumentException or NotSupportedException)
+            {
+                problems.Add($"config not applied, keeping current locks: {ex.Message}");
+            }
+
+            var joined = string.Join('\n', problems);
+            if (joined != lastProblems)
+            {
+                problems.ForEach(log.Write);
+                lastProblems = joined;
+            }
         }
     }
 
@@ -71,6 +117,8 @@ internal sealed class ServiceHost : IDisposable
         w.Changed += (_, _) => Apply();
         w.Created += (_, _) => Apply();
         w.Renamed += (_, _) => Apply();
+        w.Deleted += (_, _) => Apply();
+        w.Error += (_, e) => log.Write($"config watcher error: {e.GetException().Message}");
         w.EnableRaisingEvents = true;
         return w;
     }

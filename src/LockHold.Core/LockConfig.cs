@@ -15,7 +15,12 @@ internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
 {
     internal static LockConfig Empty { get; } = new([]);
 
-    internal static LockConfig Load(string file)
+    /// <summary>
+    /// Loads and sanitizes the config. A missing file is an empty config. A file without an
+    /// "Entries" list is rejected with <see cref="InvalidDataException"/> so the caller keeps its
+    /// current locks instead of releasing everything; individual bad entries are skipped and reported.
+    /// </summary>
+    internal static LockConfig Load(string file, Action<string>? warn = null)
     {
         if (!File.Exists(file))
         {
@@ -23,18 +28,96 @@ internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
         }
 
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return JsonSerializer.Deserialize(stream, ConfigJson.Default.LockConfig) ?? Empty;
+        var raw = JsonSerializer.Deserialize(stream, ConfigJson.Default.RawConfig)
+            ?? throw new InvalidDataException("config is null");
+        if (raw.Entries is null)
+        {
+            throw new InvalidDataException("config has no \"Entries\" list");
+        }
+
+        var entries = Sanitize(raw.Entries, warn ?? (_ => { }));
+        if (entries.Count == 0 && raw.Entries.Count > 0)
+        {
+            // Every entry was unusable: almost certainly a broken edit, not "release everything".
+            throw new InvalidDataException("config lists entries but none of them is usable");
+        }
+
+        return new LockConfig(entries);
+    }
+
+    private static List<LockEntry> Sanitize(IEnumerable<RawEntry?> entries, Action<string> warn)
+    {
+        var result = new List<LockEntry>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in entries)
+        {
+            if (e?.Path is not { } path || string.IsNullOrWhiteSpace(path))
+            {
+                warn("config: skipped an entry without a path");
+                continue;
+            }
+
+            if (!System.IO.Path.IsPathFullyQualified(path))
+            {
+                warn($"config: skipped non-absolute path '{path}'");
+                continue;
+            }
+
+            var full = System.IO.Path.GetFullPath(path).TrimEnd('\\', '/');
+            full = full.Length == 2 && full[1] == ':' ? full + "\\" : full;
+            if (!seen.Add(full))
+            {
+                warn($"config: skipped duplicate '{path}'");
+                continue;
+            }
+
+            result.Add(new LockEntry(full, e.Share ?? ShareMode.None));
+        }
+
+        return result;
     }
 
     internal void Save(string file)
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file) ?? ".");
-        var tmp = file + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(this, ConfigJson.Default.LockConfig));
-        File.Move(tmp, file, overwrite: true);
+        var tmp = $"{file}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+        var json = JsonSerializer.Serialize(this, ConfigJson.Default.LockConfig);
+        using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(fs))
+        {
+            writer.Write(json);
+            writer.Flush();
+            fs.Flush(flushToDisk: true);
+        }
+
+        // The service may be reading the config right now (it reloads on every change); retry briefly.
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.Move(tmp, file, overwrite: true);
+                    return;
+                }
+                catch (Exception ex) when (attempt < 20 && ex is IOException or UnauthorizedAccessException)
+                {
+                    Thread.Sleep(50);
+                }
+            }
+        }
+        finally
+        {
+            File.Delete(tmp);   // no-op after a successful move
+        }
     }
 }
 
-[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
+internal sealed record RawEntry(string? Path, ShareMode? Share);
+
+internal sealed record RawConfig(IReadOnlyList<RawEntry?>? Entries);
+
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true, PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(LockConfig))]
+[JsonSerializable(typeof(RawConfig))]
 internal sealed partial class ConfigJson : JsonSerializerContext;
