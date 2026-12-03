@@ -107,7 +107,7 @@ internal sealed partial class AlertWatcher : IDisposable
         log($"ALERT {Path.GetFileName(process)} tried to {action} {target} (blocked by {blockedBy})");
         try
         {
-            File.AppendAllText(alertsFile, JsonSerializer.Serialize(alert, ProtectionJson.Default.Alert) + "\n");
+            File.AppendAllText(alertsFile, ToJsonLine(alert));
         }
         catch (IOException ex)
         {
@@ -119,6 +119,9 @@ internal sealed partial class AlertWatcher : IDisposable
             _ = PostAsync(ntfy, alert);
         }
     }
+
+    /// <summary>One alert as one line of alerts.jsonl.</summary>
+    internal static string ToJsonLine(Alert alert) => JsonSerializer.Serialize(alert, AlertJson.Default.Alert) + "\n";
 
     private async Task PostAsync(string url, Alert alert)
     {

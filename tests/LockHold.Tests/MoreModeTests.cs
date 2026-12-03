@@ -73,6 +73,17 @@ public sealed class MoreModeTests : IDisposable
         Assert.Null(LockConfig.Load(file).Settings.NtfyUrl);   // only http(s)
     }
 
+    [Fact]
+    public void AnAlertIsExactlyOneJsonLine()   // regression: 1.4.0 wrote indented, multi-line alerts
+    {
+        var line = AlertWatcher.ToJsonLine(new Alert(DateTime.Now, @"C:\x\y.dll", @"C:\Program Files\LGHUB\lghub_updater.exe", "load", ModeNames.BlockLoad));
+
+        Assert.EndsWith("\n", line, StringComparison.Ordinal);
+        Assert.Equal(1, line.Count(c => c == '\n'));
+        var back = System.Text.Json.JsonSerializer.Deserialize(line, AlertJson.Default.Alert);
+        Assert.Equal(@"C:\x\y.dll", back?.Path);
+    }
+
     public void Dispose()
     {
         foreach (var path in Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Prepend(root))

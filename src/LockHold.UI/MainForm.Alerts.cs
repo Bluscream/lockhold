@@ -50,7 +50,7 @@ internal sealed partial class MainForm
     {
         try
         {
-            return JsonSerializer.Deserialize(line, ProtectionJson.Default.Alert);
+            return JsonSerializer.Deserialize(line, AlertJson.Default.Alert);
         }
         catch (JsonException)
         {

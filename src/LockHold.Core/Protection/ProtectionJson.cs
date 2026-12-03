@@ -9,7 +9,11 @@ internal sealed record AppliedSet(string? Id, IReadOnlyList<string> Paths);
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(Dictionary<string, int>))]
 [JsonSerializable(typeof(CfaState))]
-[JsonSerializable(typeof(Alert))]
 [JsonSerializable(typeof(AppliedSet))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 internal sealed partial class ProtectionJson : JsonSerializerContext;
+
+/// <summary>alerts.jsonl needs exactly one JSON object per line: never indented.</summary>
+[JsonSourceGenerationOptions(WriteIndented = false)]
+[JsonSerializable(typeof(Alert))]
+internal sealed partial class AlertJson : JsonSerializerContext;
