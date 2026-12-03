@@ -80,10 +80,18 @@ internal sealed class ConfigStore(string file)
         return full.Length == 2 && full[1] == ':' ? full + "\\" : full;
     }
 
+    /// <summary>Replaces the global settings, keeping all entries.</summary>
+    internal void SetSettings(LockSettings settings)
+    {
+        var current = Load();
+        (current with { Settings = settings }).Save(File);
+    }
+
     private void Mutate(Action<List<LockEntry>> change)
     {
-        var entries = Load().Entries.ToList();
+        var current = Load();
+        var entries = current.Entries.ToList();
         change(entries);
-        new LockConfig(entries).Save(File);
+        (current with { Entries = entries }).Save(File);   // settings are carried over unchanged
     }
 }

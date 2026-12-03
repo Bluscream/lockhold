@@ -11,6 +11,7 @@ internal sealed class ServiceHost : IDisposable
     private readonly string stateFile;
     private readonly FileLog log;
     private readonly LockEngine engine;
+    private readonly ShutdownGuard? shutdownGuard;
     private readonly Lock applyGate = new();
     private FileSystemWatcher? watcher;
     private Timer? timer;
@@ -24,6 +25,14 @@ internal sealed class ServiceHost : IDisposable
         stateFile = Path.Combine(Path.GetDirectoryName(configFile) ?? ".", "state.json");
         this.log = log;
         engine = new LockEngine(log.Write);
+        // Only the real service touches machine-wide shutdown/update behaviour; tests and
+        // --console runs with their own config never do.
+        if (string.Equals(configFile, Paths.ConfigFile, StringComparison.OrdinalIgnoreCase))
+        {
+            var policy = new UpdateRebootPolicy(Microsoft.Win32.Registry.LocalMachine, UpdateRebootPolicy.DefaultSubKey,
+                Path.Combine(Paths.DataDir, "wu-policy-backup.json"), log.Write);
+            shutdownGuard = new ShutdownGuard(log.Write, policy);
+        }
     }
 
     internal void Start()
@@ -73,6 +82,7 @@ internal sealed class ServiceHost : IDisposable
         watcher?.Dispose();
         lock (applyGate)
         {
+            shutdownGuard?.Dispose();   // restores the update policy before the locks go
             engine.Dispose();
             PublishState();
         }
@@ -84,6 +94,7 @@ internal sealed class ServiceHost : IDisposable
     {
         Stop();
         engine.Dispose();   // already disposed by Stop; idempotent, keeps ownership explicit
+        shutdownGuard?.Dispose();
     }
 
     /// <summary>
@@ -102,7 +113,9 @@ internal sealed class ServiceHost : IDisposable
             var problems = new List<string>();
             try
             {
-                engine.Reconcile(LockConfig.Load(configFile, problems.Add));
+                var config = LockConfig.Load(configFile, problems.Add);
+                engine.Reconcile(config);
+                shutdownGuard?.Update(config.Settings.BlockShutdown, engine.HeldCount);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
                                           or System.Text.Json.JsonException or ArgumentException or NotSupportedException)

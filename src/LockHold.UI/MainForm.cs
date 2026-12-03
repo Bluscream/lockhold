@@ -49,6 +49,7 @@ internal sealed partial class MainForm : Form
         KeyPreview = true;
         CreateCommands();
         BuildLayout();
+        BuildTray();
         WireEvents();
     }
 
@@ -108,8 +109,18 @@ internal sealed partial class MainForm : Form
         HandleCreated += (_, _) => ShellDrop.Enable(Handle);
     }
 
+    private bool firstLoadDone;
+
+    /// <summary>Runs once: from Load, or earlier from SetVisibleCore when started hidden in the tray.</summary>
     private void OnFirstLoad()
     {
+        if (firstLoadDone)
+        {
+            return;
+        }
+
+        firstLoadDone = true;
+        autostartItem.Checked = TrayAutostart.IsEnabled();
         ReloadConfig();
         ReloadState();
         PollService();
@@ -153,6 +164,7 @@ internal sealed partial class MainForm : Form
             messageStatus.Dispose();
             DisposeLog();
             DisposeCommands();
+            DisposeTray();
         }
 
         base.Dispose(disposing);

@@ -217,7 +217,8 @@ internal sealed partial class MainForm
         serviceStatus.Text = $"●  {text}";
         serviceStatus.ForeColor = color;
         var held = runState == ServiceRunState.Running ? state?.Entries.Count(e => e.Status == HoldStatus.Held) ?? 0 : 0;
-        heldStatus.Text = $"{held} of {config.Entries.Count} held";
+        heldStatus.Text = $"{held} of {config.Entries.Count} held{(ShutdownBlockingActive ? " · blocking shutdown" : string.Empty)}";
+        UpdateShutdownBlock(held);
     }
 
     private void UpdateBanner()

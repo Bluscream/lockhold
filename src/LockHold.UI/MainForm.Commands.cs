@@ -66,10 +66,11 @@ internal sealed partial class MainForm
         var system = new ToolStripMenuItem("&System");
         system.DropDownItems.AddRange([
             MenuItemFor(cmdStart), MenuItemFor(cmdStop), MenuItemFor(cmdRestart), new ToolStripSeparator(),
+            blockShutdownItem, autostartItem, new ToolStripSeparator(),
             new ToolStripMenuItem("Open &log file", null, (_, _) => OpenPath(Paths.LogFile)),
             new ToolStripMenuItem("Open &data folder", null, (_, _) => OpenPath(Paths.DataDir)),
             new ToolStripSeparator(),
-            new ToolStripMenuItem("E&xit", null, (_, _) => Close()),
+            new ToolStripMenuItem("E&xit", null, (_, _) => ExitApp()),
         ]);
         var files = new ToolStripMenuItem("&Files && Folders");
         files.DropDownItems.AddRange([

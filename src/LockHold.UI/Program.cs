@@ -6,7 +6,7 @@ namespace LockHold;
 internal static partial class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         // Single instance: two windows editing the same config would only confuse each other.
         using var mutex = new Mutex(initiallyOwned: true, @"Global\LockHold.UI", out var first);
@@ -17,7 +17,7 @@ internal static partial class Program
         }
 
         ApplicationConfiguration.Initialize();
-        using var form = new MainForm();
+        using var form = new MainForm { StartHidden = args.Contains("--tray", StringComparer.OrdinalIgnoreCase) };
         Application.Run(form);
     }
 

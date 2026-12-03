@@ -70,5 +70,28 @@ public sealed class ConfigStoreTests : IDisposable
         Assert.Equal(ShareMode.Read, store.Load().Entries[1].Share);
     }
 
+    [Fact]
+    public void SettingsSurviveEntryEditsAndRoundTrip()
+    {
+        var store = NewStore();
+        _ = store.Add([@"C:\a"], ShareMode.None);
+        store.SetSettings(new LockSettings(BlockShutdown: true));
+
+        _ = store.Add([@"C:\b"], ShareMode.None);
+        _ = store.Remove(new HashSet<string>([@"C:\a"], StringComparer.OrdinalIgnoreCase));
+
+        Assert.True(store.Load().Settings.BlockShutdown);
+        Assert.Contains("\"BlockShutdown\": true", File.ReadAllText(store.File), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ConfigWithoutSettingsDefaultsToNotBlocking()
+    {
+        var store = NewStore();
+        File.WriteAllText(store.File, "{\"Entries\":[]}");
+
+        Assert.False(store.Load().Settings.BlockShutdown);
+    }
+
     public void Dispose() => Directory.Delete(root, recursive: true);
 }

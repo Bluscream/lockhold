@@ -11,9 +11,17 @@ internal enum ShareMode
 
 internal sealed record LockEntry(string Path, ShareMode Share);
 
+/// <summary>Global options. BlockShutdown: object to shutdown/restart while at least one path is held.</summary>
+internal sealed record LockSettings(bool BlockShutdown = false)
+{
+    internal static LockSettings Default { get; } = new();
+}
+
 internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
 {
     internal static LockConfig Empty { get; } = new([]);
+
+    public LockSettings Settings { get; init; } = LockSettings.Default;
 
     /// <summary>
     /// Loads and sanitizes the config. A missing file is an empty config. A file without an
@@ -42,7 +50,7 @@ internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
             throw new InvalidDataException("config lists entries but none of them is usable");
         }
 
-        return new LockConfig(entries);
+        return new LockConfig(entries) { Settings = new LockSettings(raw.Settings?.BlockShutdown ?? false) };
     }
 
     private static List<LockEntry> Sanitize(IEnumerable<RawEntry?> entries, Action<string> warn)
@@ -115,7 +123,9 @@ internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
 
 internal sealed record RawEntry(string? Path, ShareMode? Share);
 
-internal sealed record RawConfig(IReadOnlyList<RawEntry?>? Entries);
+internal sealed record RawSettings(bool? BlockShutdown);
+
+internal sealed record RawConfig(IReadOnlyList<RawEntry?>? Entries, RawSettings? Settings);
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true, PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(LockConfig))]
