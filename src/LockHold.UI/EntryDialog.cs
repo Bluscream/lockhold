@@ -16,6 +16,10 @@ internal sealed class EntryDialog : Form
     private readonly CheckBox blockNew = new() { Text = "Block &new programs/DLLs in the folder (Sysmon)", AutoSize = true };
     private readonly CheckBox cfa = new() { Text = "&Controlled Folder Access (Defender)", AutoSize = true };
     private readonly CheckBox notify = new() { Text = "N&otify me about blocked attempts", AutoSize = true };
+    private readonly CheckBox vault = new() { Text = "&Vault: only allowed programs see and change it (ProjFS, folders)", AutoSize = true };
+    private readonly CheckBox vaultVisible = new() { Text = "Others see the names", AutoSize = true, Margin = new Padding(24, 0, 0, 0) };
+    private readonly CheckBox vaultAccessible = new() { Text = "Others may read the files", AutoSize = true, Margin = new Padding(24, 0, 0, 0) };
+    private readonly TextBox allowedPrograms = new() { Width = 300, PlaceholderText = "explorer.exe; C:\\Games\\game.exe" };
     private readonly Label pathHint = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
@@ -42,6 +46,7 @@ internal sealed class EntryDialog : Form
         pathBox.TextChanged += (_, _) => UpdateApplicability();
         hold.CheckedChanged += (_, _) => readable.Enabled = hold.Checked;
         denyAcl.CheckedChanged += (_, _) => UpdateApplicability();
+        vault.CheckedChanged += (_, _) => UpdateApplicability();
         placeholder.CheckedChanged += (_, _) => UpdateApplicability();
         UpdateApplicability();
     }
@@ -63,6 +68,10 @@ internal sealed class EntryDialog : Form
         blockNew.Checked = e.BlockNewExecutables;
         cfa.Checked = e.ControlledFolder;
         notify.Checked = e.Notify;
+        vault.Checked = e.Vault;
+        vaultVisible.Checked = e.VaultVisible;
+        vaultAccessible.Checked = e.VaultAccessible;
+        allowedPrograms.Text = string.Join("; ", e.AllowedPrograms);
     }
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Owned by the Controls tree.")]
@@ -97,7 +106,31 @@ internal sealed class EntryDialog : Form
         cfa, Explain("Defender blocks untrusted programs from changing or deleting existing files in the folder. System-wide: " +
                      "switches CFA on, which also guards Documents, Pictures etc. Does not stop new files. Restored when unused."),
         notify, Explain("Tray notification (and ntfy, if set under System) when App Control, Sysmon or the permissions block " +
-                        "something here. Attempts against \"Keep in use\" alone are not logged by Windows."));
+                        "something here. Attempts against \"Keep in use\" alone are not logged by Windows."),
+        vault, Explain("The contents move into LockHold's protected store; Windows' Projected File System shows them only to the " +
+                       "programs below. Everyone else cannot delete or rename them, overwrites are undone, and (unless ticked) " +
+                       "the folder looks empty to them. While the service is stopped it looks empty to everyone; data stays safe."),
+        vaultVisible, vaultAccessible, BuildAllowedRow());
+
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Owned by the Controls tree.")]
+    private FlowLayoutPanel BuildAllowedRow()
+    {
+        var pick = new Button { Text = "Pick program…", AutoSize = true };
+        pick.Click += (_, _) =>
+        {
+            using var dlg = new OpenFileDialog { Title = "Program with full access to the vault", Filter = "Programs (*.exe)|*.exe" };
+            if (dlg.ShowDialog(this) == DialogResult.OK)
+            {
+                allowedPrograms.Text = string.Join("; ", ParsePrograms(allowedPrograms.Text).Append(dlg.FileName).Distinct(StringComparer.OrdinalIgnoreCase));
+            }
+        };
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(24, 2, 0, 6) };
+        row.Controls.AddRange([new Label { Text = "Allowed:", AutoSize = true, Padding = new Padding(0, 6, 0, 0) }, allowedPrograms, pick]);
+        return row;
+    }
+
+    private static string[] ParsePrograms(string text) =>
+        text.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Owned by the Controls tree.")]
     private static GroupBox Group(string title, params Control[] controls)
@@ -144,6 +177,13 @@ internal sealed class EntryDialog : Form
         }
 
         denyContents.Enabled = denyAcl.Checked && !isFile;
+        vault.Enabled = !isFile;
+        if (isFile)
+        {
+            vault.Checked = false;
+        }
+
+        vaultVisible.Enabled = vaultAccessible.Enabled = allowedPrograms.Enabled = vault.Checked;
         var sysmon = SysmonRules.IsInstalled() && File.Exists(SysmonRules.MarkerFile(Paths.DataDir));
         pathHint.Text = (isFile ? "Existing file. (Placeholder needs a free path.)"
                 : isDir ? (placeholder.Checked ? "Existing folder (placeholder)." : "Existing folder: App Control blocks everything inside it.")
@@ -173,7 +213,17 @@ internal sealed class EntryDialog : Form
 
     private void OkClicked(object? sender, EventArgs e)
     {
-        if (!new[] { hold, denyAcl, placeholder, hide, blockLoad, blockNew, cfa }.Any(c => c.Checked))
+        if (vault.Checked && MessageBox.Show(this,
+                "The folder's contents will be moved into LockHold's protected store (C:\\ProgramData\\LockHold\\vaults) and " +
+                "shown only through the vault. Unticking the vault later moves everything back.\n\nNeeds the Windows feature " +
+                "\"Windows Projected File System\". Continue?",
+                "Vault", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            DialogResult = DialogResult.None;
+            return;
+        }
+
+        if (!new[] { hold, denyAcl, placeholder, hide, blockLoad, blockNew, cfa, vault }.Any(c => c.Checked))
         {
             _ = MessageBox.Show(this, "Choose at least one kind of protection (Notify alone protects nothing).", Text,
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -204,6 +254,10 @@ internal sealed class EntryDialog : Form
                 BlockNewExecutables = blockNew.Checked,
                 ControlledFolder = cfa.Checked,
                 Notify = notify.Checked,
+                Vault = vault.Checked,
+                VaultVisible = vault.Checked && vaultVisible.Checked,
+                VaultAccessible = vault.Checked && vaultAccessible.Checked,
+                AllowedPrograms = vault.Checked ? [.. ParsePrograms(allowedPrograms.Text)] : [],
             };
         }
         catch (ArgumentException ex)
@@ -229,6 +283,10 @@ internal sealed class EntryDialog : Form
             blockNew.Dispose();
             cfa.Dispose();
             notify.Dispose();
+            vault.Dispose();
+            vaultVisible.Dispose();
+            vaultAccessible.Dispose();
+            allowedPrograms.Dispose();
             pathHint.Dispose();
         }
 

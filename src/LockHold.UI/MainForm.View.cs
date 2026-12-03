@@ -187,6 +187,7 @@ internal sealed partial class MainForm
         e.Hide ? ModeNames.Hide : null,
         e.ControlledFolder ? ModeNames.ControlledFolder : null,
         e.Notify ? ModeNames.Notify : null,
+        e.Vault ? ModeNames.Vault : null,
     }.OfType<string>());
 
     /// <summary>A failing mode wins over the handle status, so problems are never hidden behind "Held".</summary>

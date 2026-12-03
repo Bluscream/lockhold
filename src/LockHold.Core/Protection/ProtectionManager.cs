@@ -11,6 +11,7 @@ internal sealed class ProtectionManager : IDisposable
 {
     private readonly AclGuard acl;
     private readonly HideGuard hide;
+    private readonly VaultGuard vault;
     private readonly WdacPolicy? wdac;
     private readonly SysmonRules? sysmon;
     private readonly CfaGuard? cfa;
@@ -23,6 +24,7 @@ internal sealed class ProtectionManager : IDisposable
     {
         acl = new AclGuard(Path.Combine(dataDir, "acl-backup.json"), log);
         hide = new HideGuard(Path.Combine(dataDir, "hide-backup.json"), log);
+        vault = new VaultGuard(dataDir, log);   // per folder, not machine-wide: also active in tests
         if (systemWide)
         {
             wdac = new WdacPolicy(dataDir, log);
@@ -57,7 +59,14 @@ internal sealed class ProtectionManager : IDisposable
             {
                 list.Add(acl.Apply(e.Path, e.DenyAclContents));
             }
+
+            if (e.Vault)
+            {
+                list.Add(vault.Apply(e));
+            }
         }
+
+        vault.RestoreAllExcept(Paths(config, e => e.Vault));
 
         var keepHidden = Paths(config, e => e.Hide);
         foreach (var path in hide.HiddenPaths.Where(p => !keepHidden.Contains(p)).ToList())
@@ -124,5 +133,9 @@ internal sealed class ProtectionManager : IDisposable
     /// <summary>A folder entry protects itself; a file entry protects the folder it lives in.</summary>
     internal static string FolderOf(string path) => IsDirectory(path) ? path : Path.GetDirectoryName(path) ?? path;
 
-    public void Dispose() => alerts?.Dispose();
+    public void Dispose()
+    {
+        alerts?.Dispose();
+        vault.Dispose();
+    }
 }

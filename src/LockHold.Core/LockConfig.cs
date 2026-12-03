@@ -41,6 +41,32 @@ internal sealed record LockEntry(string Path, ShareMode Share)
 
     /// <summary>Report blocked attempts (App Control, Sysmon, refused permissions) as notifications.</summary>
     public bool Notify { get; init; }
+
+    /// <summary>
+    /// ProjFS vault (folders): contents live in a protected backing store and are projected only to
+    /// <see cref="AllowedPrograms"/>; everyone else cannot write, delete or rename them, and (per the flags
+    /// below) cannot see or open them.
+    /// </summary>
+    public bool Vault { get; init; }
+
+    /// <summary>Vault: other programs see the names in the folder (but still cannot open them unless Accessible).</summary>
+    public bool VaultVisible { get; init; }
+
+    /// <summary>Vault: other programs may open/read the files (never write, delete or rename them).</summary>
+    public bool VaultAccessible { get; init; }
+
+    /// <summary>Vault: programs with full access, by file name (e.g. "explorer.exe") or full path.</summary>
+    public IReadOnlyList<string> AllowedPrograms { get; init; } = [];
+
+    /// <summary>Records compare lists by reference; compare their contents instead.</summary>
+    public bool Equals(LockEntry? other) =>
+        other is not null && Path == other.Path && Share == other.Share && Hold == other.Hold && DenyAcl == other.DenyAcl
+        && Placeholder == other.Placeholder && BlockLoad == other.BlockLoad && BlockNewExecutables == other.BlockNewExecutables
+        && DenyAclContents == other.DenyAclContents && Hide == other.Hide && ControlledFolder == other.ControlledFolder
+        && Notify == other.Notify && Vault == other.Vault && VaultVisible == other.VaultVisible && VaultAccessible == other.VaultAccessible
+        && AllowedPrograms.SequenceEqual(other.AllowedPrograms, StringComparer.OrdinalIgnoreCase);
+
+    public override int GetHashCode() => HashCode.Combine(Path.ToUpperInvariant(), Share, Hold, Vault);
 }
 
 /// <summary>
@@ -126,6 +152,10 @@ internal sealed record LockConfig(IReadOnlyList<LockEntry> Entries)
                 Hide = e.Hide ?? false,
                 ControlledFolder = e.ControlledFolder ?? false,
                 Notify = e.Notify ?? false,
+                Vault = e.Vault ?? false,
+                VaultVisible = e.VaultVisible ?? false,
+                VaultAccessible = e.VaultAccessible ?? false,
+                AllowedPrograms = [.. (e.AllowedPrograms ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim())],
             });
         }
 
@@ -179,6 +209,10 @@ internal sealed record RawEntry(string? Path, ShareMode? Share)
     public bool? Hide { get; init; }
     public bool? ControlledFolder { get; init; }
     public bool? Notify { get; init; }
+    public bool? Vault { get; init; }
+    public bool? VaultVisible { get; init; }
+    public bool? VaultAccessible { get; init; }
+    public IReadOnlyList<string>? AllowedPrograms { get; init; }
 }
 
 internal sealed record RawSettings(bool? BlockShutdown, string? NtfyUrl);

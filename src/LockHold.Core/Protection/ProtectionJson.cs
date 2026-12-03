@@ -9,6 +9,7 @@ internal sealed record AppliedSet(string? Id, IReadOnlyList<string> Paths);
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(Dictionary<string, int>))]
 [JsonSerializable(typeof(CfaState))]
+[JsonSerializable(typeof(Dictionary<string, VaultState>))]
 [JsonSerializable(typeof(AppliedSet))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 internal sealed partial class ProtectionJson : JsonSerializerContext;

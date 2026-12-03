@@ -13,4 +13,5 @@ internal static class ModeNames
     internal const string Hide = "Hidden";
     internal const string ControlledFolder = "Controlled folder";
     internal const string Notify = "Notify";
+    internal const string Vault = "Vault";
 }
