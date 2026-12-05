@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Single source of the version; build.ps1 overrides it with -p:Version. -->
-    <Version>1.5.4</Version>
+    <Version>1.5.5</Version>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
