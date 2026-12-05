@@ -14,6 +14,6 @@
   <ItemGroup>
     <EmbeddedResource Include="lockhold.ico" LogicalName="LockHold.lockhold.ico" />
     <ProjectReference Include="..\LockHold.Core\LockHold.Core.csproj" />
-    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="11.0.0" />
   </ItemGroup>
 </Project>
