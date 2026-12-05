@@ -9,6 +9,9 @@ Sysmon, Defender Controlled Folder Access, auditing and the Projected File Syste
 Typical use: pin placeholder files or folders that some updater keeps restoring (for example DLL
 stubs that a game would otherwise load), or keep a folder hidden from everything but chosen programs.
 
+**Download:** the MSI installer from [Releases](https://github.com/Bluscream/lockhold/releases/latest)
+(Windows x64, self-contained, installing needs admin).
+
 ## Screenshots
 
 | | |
@@ -102,6 +105,19 @@ Windows, .NET SDK 11:
 Build (warnings as errors), tests, self-contained publish, asset check, smoke test of the
 published service exe, MSI. When the repo is on a WinBtrfs volume the build runs in a fresh clone
 at `G:\_TEMP\build\lockhold` (committed changes only; it warns about uncommitted ones).
+
+### Release
+
+Bump `<Version>` in `Directory.Build.props`, commit and push to `main`, then:
+
+```powershell
+.\release.ps1 -NotesFile notes.md   # notes optional; -Draft to review before publishing
+```
+
+It refuses a dirty tree or an unpushed `main`, runs `build.ps1`, pushes the tag `v<version>` and
+creates the GitHub release with the MSI and its `.sha256`. The notes are your file, the commits made
+on `main` since the previous tag, and the merged pull requests. GitHub Actions do not run for this
+repository, so releases are made locally.
 
 ## Prior art
 
