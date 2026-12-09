@@ -6,8 +6,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="System.Diagnostics.EventLog" Version="11.0.0" />
-    <PackageReference Include="System.ServiceProcess.ServiceController" Version="11.0.0" />
+    <PackageReference Include="System.Diagnostics.EventLog" Version="11.0.1" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="11.0.1" />
     <PackageReference Include="Microsoft.Windows.ProjFS" Version="2.1.0" />
   </ItemGroup>
   <ItemGroup>
